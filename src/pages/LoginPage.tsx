@@ -49,9 +49,13 @@ export function LoginPage({ onAuthSuccess }: LoginPageProps) {
           setOrganizationBanner(status.organizationName);
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
-        setErrorMessage('Unable to connect to server. Refresh to try again.');
+        const detail =
+          err instanceof Error && err.message ? ` (${err.message})` : '';
+        setErrorMessage(
+          `Unable to connect to server${detail}. Refresh to try again.`
+        );
       })
       .finally(() => {
         if (active) setCheckingStatus(false);
