@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type {
   AnimalRecord,
@@ -42,8 +43,14 @@ export interface DatabaseState {
   notifications: StoredNotification[];
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : process.env.VERCEL
+    ? path.join(os.tmpdir(), 'gosetu-data')
+    : path.resolve(process.cwd(), 'data');
+
 const DB_FILE = path.join(DATA_DIR, 'gosetu-db.json');
+let memoryCache: DatabaseState | null = null;
 
 function createEmptyState(): DatabaseState {
   return {
@@ -90,27 +97,56 @@ function normalizeState(raw: Partial<DatabaseState>): DatabaseState {
   };
 }
 
+function cloneState(state: DatabaseState): DatabaseState {
+  return JSON.parse(JSON.stringify(state)) as DatabaseState;
+}
+
 export function readDb(): DatabaseState {
   try {
-    if (!fs.existsSync(DB_FILE)) {
-      return createEmptyState();
+    if (fs.existsSync(DB_FILE)) {
+      const content = fs.readFileSync(DB_FILE, 'utf-8');
+      if (content.trim()) {
+        const parsed = normalizeState(
+          JSON.parse(content) as Partial<DatabaseState>
+        );
+        memoryCache = cloneState(parsed);
+        return parsed;
+      }
     }
-    const content = fs.readFileSync(DB_FILE, 'utf-8');
-    if (!content.trim()) {
-      return createEmptyState();
-    }
-    const parsed = JSON.parse(content) as Partial<DatabaseState>;
-    return normalizeState(parsed);
   } catch {
-    return createEmptyState();
+    // Fall through to in-memory cache or empty state
   }
+
+  if (memoryCache) {
+    return cloneState(memoryCache);
+  }
+  return createEmptyState();
 }
 
 export function writeDb(state: DatabaseState): void {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmpFile = path.join(DATA_DIR, `gosetu-db.${process.pid}.tmp`);
-  fs.writeFileSync(tmpFile, JSON.stringify(state, null, 2), 'utf-8');
-  fs.renameSync(tmpFile, DB_FILE);
+  const normalized = normalizeState(state);
+  memoryCache = cloneState(normalized);
+
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpFile = path.join(DATA_DIR, `gosetu-db.${process.pid}.tmp`);
+    fs.writeFileSync(tmpFile, JSON.stringify(normalized, null, 2), 'utf-8');
+    fs.renameSync(tmpFile, DB_FILE);
+  } catch {
+    // If primary data directory is read-only, try OS temp directory
+    const fallbackDir = path.join(os.tmpdir(), 'gosetu-data');
+    if (fallbackDir !== DATA_DIR) {
+      try {
+        fs.mkdirSync(fallbackDir, { recursive: true });
+        const fallbackFile = path.join(fallbackDir, 'gosetu-db.json');
+        const tmpFile = path.join(fallbackDir, `gosetu-db.${process.pid}.tmp`);
+        fs.writeFileSync(tmpFile, JSON.stringify(normalized, null, 2), 'utf-8');
+        fs.renameSync(tmpFile, fallbackFile);
+      } catch {
+        // Keep in-memory state when filesystem is non-writable
+      }
+    }
+  }
 }
 
 export function updateDb<T>(mutator: (state: DatabaseState) => T): T {
