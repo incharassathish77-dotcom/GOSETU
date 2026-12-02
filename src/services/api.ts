@@ -31,12 +31,20 @@ async function request<T>(
     headers,
   });
 
-  const data = (await response.json().catch(() => ({}))) as {
+  const contentType = response.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+  const data = (
+    isJson ? await response.json().catch(() => ({})) : {}
+  ) as {
     error?: string;
   } & T;
 
   if (!response.ok) {
     throw new Error(data.error || `Request failed (${response.status})`);
+  }
+
+  if (!isJson) {
+    throw new Error('Server API is unavailable. Expected JSON response.');
   }
 
   return data;

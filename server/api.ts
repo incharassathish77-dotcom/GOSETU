@@ -1912,7 +1912,7 @@ export function createApiApp() {
     }
   );
 
-  app.use('/api/*', (_req: Request, res: Response) => {
+  app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found.' });
   });
 
