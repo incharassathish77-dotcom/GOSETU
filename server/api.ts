@@ -309,8 +309,10 @@ export function createApiApp() {
 
   app.get('/api/auth/status', (_req: Request, res: Response) => {
     const db = readDb();
+    const hasAdmin = db.users.some((u) => u.role === 'admin');
     res.json({
-      needsAdminSetup: db.users.length === 0,
+      needsAdminSetup: !hasAdmin,
+      hasAdmin,
       organizationName: db.settings.organizationName,
     });
   });
@@ -347,7 +349,7 @@ export function createApiApp() {
     }
 
     const result = updateDb((db) => {
-      if (db.users.length > 0) {
+      if (db.users.some((u) => u.role === 'admin')) {
         return { conflict: true as const };
       }
 
@@ -376,6 +378,255 @@ export function createApiApp() {
       res.status(409).json({
         error: 'An administrator account already exists. Please sign in.',
       });
+      return;
+    }
+
+    const token = signAuthToken(result.user);
+    const account = toStakeholderAccount(result.user, result.settings);
+    res.status(201).json({ token, account });
+  });
+
+  app.post('/api/auth/register', (req: Request, res: Response) => {
+    const role = req.body?.role as UserRole;
+    const fullName = asString(req.body?.fullName);
+    const email = asString(req.body?.email).toLowerCase();
+    const password =
+      typeof req.body?.password === 'string' ? req.body.password : '';
+    const organizationName = asString(req.body?.organizationName);
+    const territoryOrUnit = asString(req.body?.territoryOrUnit);
+    const phone = asString(req.body?.phone).replace(/\D/g, '');
+    const village = asString(req.body?.village);
+    const qualification = asString(req.body?.qualification) || 'BVSc & AH';
+
+    if (
+      role !== 'admin' &&
+      role !== 'field_officer' &&
+      role !== 'veterinarian' &&
+      role !== 'farmer'
+    ) {
+      res.status(400).json({ error: 'Select a valid account role.' });
+      return;
+    }
+    if (fullName.length < 2) {
+      res.status(400).json({ error: 'Enter your full name.' });
+      return;
+    }
+    if (!EMAIL_REGEX.test(email)) {
+      res.status(400).json({ error: 'Enter a valid email address.' });
+      return;
+    }
+    if (password.length < 8) {
+      res
+        .status(400)
+        .json({ error: 'Password must be at least 8 characters long.' });
+      return;
+    }
+
+    if (role === 'admin' && organizationName.length < 2) {
+      res
+        .status(400)
+        .json({ error: 'Enter your organization or cooperative name.' });
+      return;
+    }
+    if (role !== 'admin' && phone.length < 7) {
+      res.status(400).json({ error: 'Enter a valid phone number.' });
+      return;
+    }
+    if (role === 'farmer' && village.length < 2) {
+      res.status(400).json({ error: 'Enter your village or locality name.' });
+      return;
+    }
+
+    const result = updateDb((db) => {
+      if (db.users.some((u) => u.email.toLowerCase() === email)) {
+        return {
+          status: 409 as const,
+          error: 'An account with this email address already exists.',
+        };
+      }
+
+      if (role === 'admin') {
+        if (db.users.some((u) => u.role === 'admin')) {
+          return {
+            status: 403 as const,
+            error:
+              'An Organization Administrator already exists. Sign in as administrator or choose Field Officer, Veterinarian, or Farmer.',
+          };
+        }
+
+        db.settings.organizationName = organizationName;
+        db.settings.territoryOrUnit = territoryOrUnit || 'Headquarters';
+
+        const adminUser: StoredUser = {
+          id: 'USR-ADM-1',
+          email,
+          passwordHash: hashPassword(password),
+          role: 'admin',
+          fullName,
+          territoryOrUnit: db.settings.territoryOrUnit,
+          createdAt: new Date().toISOString(),
+        };
+        db.users.push(adminUser);
+
+        return {
+          status: 201 as const,
+          user: adminUser,
+          settings: db.settings,
+        };
+      }
+
+      if (role === 'field_officer') {
+        const officerId = nextSequentialId(
+          db.officers.map((o) => o.id),
+          'FO-',
+          101
+        );
+        const subCluster = territoryOrUnit || 'Central Cluster';
+        const officer: FieldOfficerOption = {
+          id: officerId,
+          name: fullName,
+          subCluster,
+          phone,
+          villages: [],
+          status: 'Active',
+          email,
+          hasLogin: true,
+        };
+        db.officers.push(officer);
+
+        const officerUser: StoredUser = {
+          id: `USR-${officerId}`,
+          email,
+          passwordHash: hashPassword(password),
+          role: 'field_officer',
+          fullName,
+          territoryOrUnit: subCluster,
+          linkedEntityId: officerId,
+          createdAt: new Date().toISOString(),
+        };
+        db.users.push(officerUser);
+
+        addNotification(
+          db,
+          `Field Officer registered: ${fullName}`,
+          `Joined ${subCluster} via account registration.`,
+          'Registry',
+          ['admin']
+        );
+
+        return {
+          status: 201 as const,
+          user: officerUser,
+          settings: db.settings,
+        };
+      }
+
+      if (role === 'veterinarian') {
+        const vetId = nextSequentialId(
+          db.veterinarians.map((v) => v.id),
+          'VET-',
+          101
+        );
+        const cluster = territoryOrUnit || 'Central Cluster';
+        const vet: VeterinarianRecord = {
+          id: vetId,
+          name: fullName,
+          qualification,
+          specialization: 'General Veterinary Practice',
+          phone,
+          clusters: [cluster],
+          availability: 'Available',
+          email,
+          hasLogin: true,
+        };
+        db.veterinarians.push(vet);
+
+        const vetUser: StoredUser = {
+          id: `USR-${vetId}`,
+          email,
+          passwordHash: hashPassword(password),
+          role: 'veterinarian',
+          fullName,
+          territoryOrUnit: cluster,
+          linkedEntityId: vetId,
+          createdAt: new Date().toISOString(),
+        };
+        db.users.push(vetUser);
+
+        addNotification(
+          db,
+          `Veterinarian registered: ${fullName}`,
+          `${qualification} · ${cluster}`,
+          'Registry',
+          ['admin']
+        );
+
+        return {
+          status: 201 as const,
+          user: vetUser,
+          settings: db.settings,
+        };
+      }
+
+      // Farmer registration
+      if (db.farmers.some((f) => f.phone === phone)) {
+        return {
+          status: 409 as const,
+          error: 'A farmer with this phone number is already registered.',
+        };
+      }
+
+      const farmerId = nextSequentialId(
+        db.farmers.map((f) => f.farmerId),
+        'FRM-',
+        1001
+      );
+      const subCluster = territoryOrUnit || 'General Cluster';
+      const farmer: FarmerRecord = {
+        farmerId,
+        fullName,
+        phone,
+        village,
+        subCluster,
+        address: village,
+        assignedOfficerId: 'UNASSIGNED',
+        assignedOfficerName: 'Unassigned',
+        registeredSince: formatDisplayDate(),
+        status: 'Active',
+        email,
+        hasLogin: true,
+      };
+      db.farmers.unshift(farmer);
+
+      const farmerUser: StoredUser = {
+        id: `USR-${farmerId}`,
+        email,
+        passwordHash: hashPassword(password),
+        role: 'farmer',
+        fullName,
+        territoryOrUnit: `Village ${village} · Member #${farmerId}`,
+        linkedEntityId: farmerId,
+        createdAt: new Date().toISOString(),
+      };
+      db.users.push(farmerUser);
+
+      addNotification(
+        db,
+        `Farmer account created: ${fullName}`,
+        `Registered from ${village} (${subCluster}).`,
+        'Registry',
+        ['admin']
+      );
+
+      return {
+        status: 201 as const,
+        user: farmerUser,
+        settings: db.settings,
+      };
+    });
+
+    if ('error' in result) {
+      res.status(result.status).json({ error: result.error });
       return;
     }
 

@@ -1,105 +1,144 @@
 import {
   ArrowRight,
   Building2,
+  ChevronDown,
   Eye,
   EyeOff,
+  GraduationCap,
   Lock,
   Mail,
   MapPin,
+  Phone,
+  RefreshCw,
   ShieldCheck,
   UserRound,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '../services/api';
-import type { StakeholderAccount } from '../types/gosetu';
+import type { StakeholderAccount, UserRole } from '../types/gosetu';
 
 interface LoginPageProps {
   onAuthSuccess: (token: string, account: StakeholderAccount) => void;
 }
 
+type AuthMode = 'login' | 'register';
+
 const LOGIN_PHOTO_URL =
   '/src/assets/images/gosetu_login_field_care_1794909992970.jpg';
 
+const CLUSTER_OPTIONS = [
+  'Headquarters',
+  'North Cluster',
+  'Central Cluster',
+  'South Cluster',
+  'East Cluster',
+  'West Cluster',
+];
+
+const QUALIFICATION_OPTIONS = [
+  'BVSc & AH',
+  'MVSc',
+  'BVSc',
+  'Veterinary Diploma',
+];
+
 export function LoginPage({ onAuthSuccess }: LoginPageProps) {
+  const [mode, setMode] = useState<AuthMode>('login');
   const [checkingStatus, setCheckingStatus] = useState(true);
-  const [needsAdminSetup, setNeedsAdminSetup] = useState(false);
+  const [hasAdmin, setHasAdmin] = useState(false);
   const [organizationBanner, setOrganizationBanner] = useState('GOSETU');
 
-  // Setup Admin fields
+  // Create Account fields
+  const [role, setRole] = useState<UserRole>('farmer');
   const [organizationName, setOrganizationName] = useState('');
-  const [territoryOrUnit, setTerritoryOrUnit] = useState('');
+  const [territoryOrUnit, setTerritoryOrUnit] = useState('Central Cluster');
   const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [village, setVillage] = useState('');
+  const [qualification, setQualification] = useState('BVSc & AH');
 
   // Shared credentials
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [serverOfflineMessage, setServerOfflineMessage] = useState<string | null>(
+    null
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [imageError, setImageError] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    api
-      .getAuthStatus()
-      .then((status) => {
-        if (!active) return;
-        setNeedsAdminSetup(status.needsAdminSetup);
-        if (status.organizationName) {
-          setOrganizationBanner(status.organizationName);
-        }
-      })
-      .catch((err) => {
-        if (!active) return;
-        const detail =
-          err instanceof Error && err.message ? ` (${err.message})` : '';
-        setErrorMessage(
-          `Unable to connect to server${detail}. Refresh to try again.`
-        );
-      })
-      .finally(() => {
-        if (active) setCheckingStatus(false);
-      });
-    return () => {
-      active = false;
-    };
+  const loadAuthStatus = useCallback(async () => {
+    setCheckingStatus(true);
+    setServerOfflineMessage(null);
+    try {
+      const status = await api.getAuthStatus();
+      const adminConfigured =
+        typeof status.hasAdmin === 'boolean'
+          ? status.hasAdmin
+          : !status.needsAdminSetup;
+      setHasAdmin(adminConfigured);
+      if (status.organizationName) {
+        setOrganizationBanner(status.organizationName);
+      }
+      if (!adminConfigured) {
+        setMode('register');
+        setRole('admin');
+        setTerritoryOrUnit('Headquarters');
+      } else {
+        setMode('login');
+        setRole((current) => (current === 'admin' ? 'farmer' : current));
+      }
+    } catch (err) {
+      const detail =
+        err instanceof Error && err.message ? ` (${err.message})` : '';
+      setServerOfflineMessage(
+        `Unable to connect to server${detail}. Check connection and retry.`
+      );
+    } finally {
+      setCheckingStatus(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadAuthStatus();
+  }, [loadAuthStatus]);
+
+  const switchMode = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setErrorMessage(null);
+    if (nextMode === 'register' && hasAdmin && role === 'admin') {
+      setRole('farmer');
+    }
+  };
+
+  const handleRoleChange = (nextRole: UserRole) => {
+    setRole(nextRole);
+    setErrorMessage(null);
+    if (nextRole === 'admin') {
+      setTerritoryOrUnit('Headquarters');
+    } else if (territoryOrUnit === 'Headquarters') {
+      setTerritoryOrUnit('Central Cluster');
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
-    if (needsAdminSetup) {
-      if (organizationName.trim().length < 2) {
-        setErrorMessage('Enter your organization or cooperative name.');
-        return;
-      }
-      if (fullName.trim().length < 2) {
-        setErrorMessage('Enter the administrator full name.');
-        return;
-      }
-      if (!email.trim().includes('@')) {
-        setErrorMessage('Enter a valid administrator email address.');
-        return;
-      }
-      if (password.length < 8) {
-        setErrorMessage('Password must be at least 8 characters long.');
+    if (mode === 'login') {
+      if (!email.trim() || !password) {
+        setErrorMessage('Enter both your email address and password.');
         return;
       }
 
       setIsSubmitting(true);
       try {
-        const res = await api.setupAdmin({
-          organizationName: organizationName.trim(),
-          territoryOrUnit: territoryOrUnit.trim() || 'Headquarters',
-          fullName: fullName.trim(),
-          email: email.trim(),
-          password,
-        });
+        const res = await api.login({ email: email.trim(), password });
         onAuthSuccess(res.token, res.account);
       } catch (err) {
         setErrorMessage(
-          err instanceof Error ? err.message : 'Unable to complete setup.'
+          err instanceof Error ? err.message : 'Unable to sign in.'
         );
       } finally {
         setIsSubmitting(false);
@@ -107,18 +146,50 @@ export function LoginPage({ onAuthSuccess }: LoginPageProps) {
       return;
     }
 
-    if (!email.trim() || !password) {
-      setErrorMessage('Enter both your email address and password.');
+    // Create Account validation
+    if (fullName.trim().length < 2) {
+      setErrorMessage('Enter your full name.');
+      return;
+    }
+    if (role === 'admin' && organizationName.trim().length < 2) {
+      setErrorMessage('Enter your organization or cooperative name.');
+      return;
+    }
+    if (role !== 'admin' && phone.replace(/\D/g, '').length < 7) {
+      setErrorMessage('Enter a valid phone number.');
+      return;
+    }
+    if (role === 'farmer' && village.trim().length < 2) {
+      setErrorMessage('Enter your village or locality name.');
+      return;
+    }
+    if (!email.trim().includes('@')) {
+      setErrorMessage('Enter a valid email address.');
+      return;
+    }
+    if (password.length < 8) {
+      setErrorMessage('Password must be at least 8 characters long.');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const res = await api.login({ email: email.trim(), password });
+      const res = await api.register({
+        role,
+        fullName: fullName.trim(),
+        email: email.trim(),
+        password,
+        organizationName:
+          role === 'admin' ? organizationName.trim() : undefined,
+        territoryOrUnit,
+        phone: role !== 'admin' ? phone.trim() : undefined,
+        village: role === 'farmer' ? village.trim() : undefined,
+        qualification: role === 'veterinarian' ? qualification : undefined,
+      });
       onAuthSuccess(res.token, res.account);
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Unable to sign in.'
+        err instanceof Error ? err.message : 'Unable to create account.'
       );
     } finally {
       setIsSubmitting(false);
@@ -192,7 +263,7 @@ export function LoginPage({ onAuthSuccess }: LoginPageProps) {
             <span className="mx-2" aria-hidden="true">
               ·
             </span>
-            <span>Role-Based Access Control</span>
+            <span>Stakeholder Workspace Portal</span>
           </div>
         </div>
       </div>
@@ -232,39 +303,91 @@ export function LoginPage({ onAuthSuccess }: LoginPageProps) {
           </div>
 
           <div className="rounded-lg border border-[#E2E6E1] bg-white p-6 shadow-xs sm:p-8">
+            {/* Mode Switcher Tabs */}
+            <div
+              role="tablist"
+              aria-label="Account access mode"
+              className="grid grid-cols-2 gap-1 rounded-md bg-[#F1F4F0] p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'login'}
+                onClick={() => switchMode('login')}
+                className={`h-9 rounded text-sm font-semibold transition-colors ${
+                  mode === 'login'
+                    ? 'bg-white text-[#163C2B] shadow-xs'
+                    : 'text-[#4F5A53] hover:text-[#1A1F1C]'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'register'}
+                onClick={() => switchMode('register')}
+                className={`h-9 rounded text-sm font-semibold transition-colors ${
+                  mode === 'register'
+                    ? 'bg-white text-[#163C2B] shadow-xs'
+                    : 'text-[#4F5A53] hover:text-[#1A1F1C]'
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
+
             {checkingStatus ? (
-              <div className="py-10 text-center text-sm text-[#4F5A53]">
+              <div className="py-12 text-center text-sm text-[#4F5A53]">
                 Checking workspace status...
               </div>
             ) : (
               <>
-                <div>
+                <div className="mt-6">
                   <h2 className="font-display text-2xl font-semibold tracking-tight text-[#1A1F1C]">
-                    {needsAdminSetup
-                      ? 'Set up your GOSETU Organization'
-                      : 'Sign in to GOSETU'}
+                    {mode === 'login'
+                      ? 'Sign in to GOSETU'
+                      : !hasAdmin && role === 'admin'
+                        ? 'Create Organization Account'
+                        : 'Create Stakeholder Account'}
                   </h2>
                   <p className="mt-1.5 text-sm text-[#4F5A53]">
-                    {needsAdminSetup
-                      ? 'Create the primary Organization Administrator account to start registering farmers, field officers, and veterinarians.'
-                      : 'Enter your assigned email address and password to access your stakeholder workspace.'}
+                    {mode === 'login'
+                      ? 'Enter your email address and password to open your workspace.'
+                      : !hasAdmin
+                        ? 'Select your role below. Start as Organization Administrator to initialize your workspace.'
+                        : 'Select your role and fill in your details to get started.'}
                   </p>
                 </div>
 
-                {needsAdminSetup && (
-                  <div className="mt-4 rounded-md border border-[#E2E6E1] bg-[#FAFBF9] px-3.5 py-3">
-                    <div className="flex items-start gap-2">
-                      <ShieldCheck
-                        className="mt-0.5 h-4 w-4 shrink-0 text-[#2D6A4F]"
-                        aria-hidden="true"
-                      />
-                      <p className="text-xs leading-relaxed text-[#4F5A53]">
-                        This one-time setup initializes your organization
-                        workspace. Additional accounts for Field Officers,
-                        Veterinarians, and Farmers can be created inside the
-                        admin portal.
-                      </p>
-                    </div>
+                {serverOfflineMessage && (
+                  <div
+                    role="alert"
+                    className="mt-4 flex items-center justify-between gap-3 rounded-md border border-[#F3C6C6] bg-[#FEF5F5] px-3.5 py-2.5 text-xs font-medium text-[#991B1B]"
+                  >
+                    <span>{serverOfflineMessage}</span>
+                    <button
+                      type="button"
+                      onClick={() => void loadAuthStatus()}
+                      className="inline-flex shrink-0 items-center gap-1 rounded border border-[#E5A9A9] bg-white px-2.5 py-1 text-xs font-semibold text-[#991B1B] hover:bg-[#FEF2F2]"
+                    >
+                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {mode === 'register' && !hasAdmin && (
+                  <div className="mt-4 flex items-start gap-2 rounded-md border border-[#E2E6E1] bg-[#FAFBF9] px-3.5 py-2.5">
+                    <ShieldCheck
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[#2D6A4F]"
+                      aria-hidden="true"
+                    />
+                    <p className="text-xs leading-relaxed text-[#4F5A53]">
+                      First-time workspace setup: create the primary
+                      Organization Administrator first, or register a stakeholder
+                      account.
+                    </p>
                   </div>
                 )}
 
@@ -282,84 +405,246 @@ export function LoginPage({ onAuthSuccess }: LoginPageProps) {
                     </div>
                   )}
 
-                  {needsAdminSetup && (
+                  {mode === 'register' && (
                     <>
+                      {/* Role Dropdown */}
                       <div>
                         <label
-                          htmlFor="setup-org-name"
+                          htmlFor="register-role"
                           className="block text-xs font-semibold text-[#3D4640]"
                         >
-                          Organization / Cooperative Name
+                          Account Role
                         </label>
                         <div className="relative mt-1.5">
-                          <Building2
+                          <select
+                            id="register-role"
+                            value={role}
+                            onChange={(e) =>
+                              handleRoleChange(e.target.value as UserRole)
+                            }
+                            className="h-10 w-full appearance-none rounded-md border border-[#D4DBD4] bg-white pl-3 pr-9 text-sm text-[#1A1F1C] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
+                          >
+                            <option value="admin" disabled={hasAdmin}>
+                              {hasAdmin
+                                ? 'Organization Administrator (Already configured)'
+                                : 'Organization Administrator'}
+                            </option>
+                            <option value="field_officer">Field Officer</option>
+                            <option value="veterinarian">Veterinarian</option>
+                            <option value="farmer">Farmer</option>
+                          </select>
+                          <ChevronDown
+                            className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#626E66]"
+                            aria-hidden="true"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Full Name */}
+                      <div>
+                        <label
+                          htmlFor="register-name"
+                          className="block text-xs font-semibold text-[#3D4640]"
+                        >
+                          Full Name
+                        </label>
+                        <div className="relative mt-1.5">
+                          <UserRound
                             className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#626E66]"
                             aria-hidden="true"
                           />
                           <input
-                            id="setup-org-name"
+                            id="register-name"
                             type="text"
-                            value={organizationName}
-                            onChange={(e) => setOrganizationName(e.target.value)}
+                            autoComplete="name"
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
                             className="h-10 w-full rounded-md border border-[#D4DBD4] bg-white pl-9 pr-3 text-sm text-[#1A1F1C] placeholder:text-[#7E8981] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
-                            placeholder="Enter organization name"
+                            placeholder="Enter your full name"
                           />
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div>
-                          <label
-                            htmlFor="setup-admin-name"
-                            className="block text-xs font-semibold text-[#3D4640]"
-                          >
-                            Administrator Full Name
-                          </label>
-                          <div className="relative mt-1.5">
-                            <UserRound
-                              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#626E66]"
-                              aria-hidden="true"
-                            />
-                            <input
-                              id="setup-admin-name"
-                              type="text"
-                              value={fullName}
-                              onChange={(e) => setFullName(e.target.value)}
-                              className="h-10 w-full rounded-md border border-[#D4DBD4] bg-white pl-9 pr-3 text-sm text-[#1A1F1C] placeholder:text-[#7E8981] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
-                              placeholder="Full name"
-                            />
+                      {/* Role-Specific Fields */}
+                      {role === 'admin' ? (
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <label
+                              htmlFor="register-org"
+                              className="block text-xs font-semibold text-[#3D4640]"
+                            >
+                              Organization Name
+                            </label>
+                            <div className="relative mt-1.5">
+                              <Building2
+                                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#626E66]"
+                                aria-hidden="true"
+                              />
+                              <input
+                                id="register-org"
+                                type="text"
+                                value={organizationName}
+                                onChange={(e) =>
+                                  setOrganizationName(e.target.value)
+                                }
+                                className="h-10 w-full rounded-md border border-[#D4DBD4] bg-white pl-9 pr-3 text-sm text-[#1A1F1C] placeholder:text-[#7E8981] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
+                                placeholder="Cooperative name"
+                              />
+                            </div>
                           </div>
-                        </div>
 
-                        <div>
-                          <label
-                            htmlFor="setup-territory"
-                            className="block text-xs font-semibold text-[#3D4640]"
-                          >
-                            Cluster / Region (Optional)
-                          </label>
-                          <div className="relative mt-1.5">
-                            <MapPin
-                              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#626E66]"
-                              aria-hidden="true"
-                            />
-                            <input
-                              id="setup-territory"
-                              type="text"
-                              value={territoryOrUnit}
-                              onChange={(e) => setTerritoryOrUnit(e.target.value)}
-                              className="h-10 w-full rounded-md border border-[#D4DBD4] bg-white pl-9 pr-3 text-sm text-[#1A1F1C] placeholder:text-[#7E8981] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
-                              placeholder="e.g. Central District"
-                            />
+                          <div>
+                            <label
+                              htmlFor="register-region"
+                              className="block text-xs font-semibold text-[#3D4640]"
+                            >
+                              Region / Cluster
+                            </label>
+                            <div className="relative mt-1.5">
+                              <select
+                                id="register-region"
+                                value={territoryOrUnit}
+                                onChange={(e) =>
+                                  setTerritoryOrUnit(e.target.value)
+                                }
+                                className="h-10 w-full appearance-none rounded-md border border-[#D4DBD4] bg-white pl-3 pr-9 text-sm text-[#1A1F1C] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
+                              >
+                                {CLUSTER_OPTIONS.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                              <ChevronDown
+                                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#626E66]"
+                                aria-hidden="true"
+                              />
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <label
+                              htmlFor="register-phone"
+                              className="block text-xs font-semibold text-[#3D4640]"
+                            >
+                              Phone Number
+                            </label>
+                            <div className="relative mt-1.5">
+                              <Phone
+                                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#626E66]"
+                                aria-hidden="true"
+                              />
+                              <input
+                                id="register-phone"
+                                type="tel"
+                                autoComplete="tel"
+                                value={phone}
+                                onChange={(e) => setPhone(e.target.value)}
+                                className="h-10 w-full rounded-md border border-[#D4DBD4] bg-white pl-9 pr-3 text-sm text-[#1A1F1C] placeholder:text-[#7E8981] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
+                                placeholder="10-digit mobile"
+                              />
+                            </div>
+                          </div>
+
+                          {role === 'veterinarian' ? (
+                            <div>
+                              <label
+                                htmlFor="register-qualification"
+                                className="block text-xs font-semibold text-[#3D4640]"
+                              >
+                                Qualification
+                              </label>
+                              <div className="relative mt-1.5">
+                                <GraduationCap
+                                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#626E66]"
+                                  aria-hidden="true"
+                                />
+                                <select
+                                  id="register-qualification"
+                                  value={qualification}
+                                  onChange={(e) =>
+                                    setQualification(e.target.value)
+                                  }
+                                  className="h-10 w-full appearance-none rounded-md border border-[#D4DBD4] bg-white pl-9 pr-9 text-sm text-[#1A1F1C] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
+                                >
+                                  {QUALIFICATION_OPTIONS.map((q) => (
+                                    <option key={q} value={q}>
+                                      {q}
+                                    </option>
+                                  ))}
+                                </select>
+                                <ChevronDown
+                                  className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#626E66]"
+                                  aria-hidden="true"
+                                />
+                              </div>
+                            </div>
+                          ) : role === 'farmer' ? (
+                            <div>
+                              <label
+                                htmlFor="register-village"
+                                className="block text-xs font-semibold text-[#3D4640]"
+                              >
+                                Village / Locality
+                              </label>
+                              <div className="relative mt-1.5">
+                                <MapPin
+                                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#626E66]"
+                                  aria-hidden="true"
+                                />
+                                <input
+                                  id="register-village"
+                                  type="text"
+                                  value={village}
+                                  onChange={(e) => setVillage(e.target.value)}
+                                  className="h-10 w-full rounded-md border border-[#D4DBD4] bg-white pl-9 pr-3 text-sm text-[#1A1F1C] placeholder:text-[#7E8981] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
+                                  placeholder="Enter village name"
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            <div>
+                              <label
+                                htmlFor="register-cluster"
+                                className="block text-xs font-semibold text-[#3D4640]"
+                              >
+                                Assigned Cluster
+                              </label>
+                              <div className="relative mt-1.5">
+                                <select
+                                  id="register-cluster"
+                                  value={territoryOrUnit}
+                                  onChange={(e) =>
+                                    setTerritoryOrUnit(e.target.value)
+                                  }
+                                  className="h-10 w-full appearance-none rounded-md border border-[#D4DBD4] bg-white pl-3 pr-9 text-sm text-[#1A1F1C] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
+                                >
+                                  {CLUSTER_OPTIONS.filter(
+                                    (opt) => opt !== 'Headquarters'
+                                  ).map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {opt}
+                                    </option>
+                                  ))}
+                                </select>
+                                <ChevronDown
+                                  className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#626E66]"
+                                  aria-hidden="true"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </>
                   )}
 
+                  {/* Email Address */}
                   <div>
                     <label
-                      htmlFor="login-email"
+                      htmlFor="auth-email"
                       className="block text-xs font-semibold text-[#3D4640]"
                     >
                       Email Address
@@ -370,7 +655,7 @@ export function LoginPage({ onAuthSuccess }: LoginPageProps) {
                         aria-hidden="true"
                       />
                       <input
-                        id="login-email"
+                        id="auth-email"
                         type="email"
                         autoComplete="email"
                         value={email}
@@ -381,9 +666,10 @@ export function LoginPage({ onAuthSuccess }: LoginPageProps) {
                     </div>
                   </div>
 
+                  {/* Password */}
                   <div>
                     <label
-                      htmlFor="login-password"
+                      htmlFor="auth-password"
                       className="block text-xs font-semibold text-[#3D4640]"
                     >
                       Password
@@ -394,16 +680,18 @@ export function LoginPage({ onAuthSuccess }: LoginPageProps) {
                         aria-hidden="true"
                       />
                       <input
-                        id="login-password"
+                        id="auth-password"
                         type={showPassword ? 'text' : 'password'}
                         autoComplete={
-                          needsAdminSetup ? 'new-password' : 'current-password'
+                          mode === 'register'
+                            ? 'new-password'
+                            : 'current-password'
                         }
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         className="h-10 w-full rounded-md border border-[#D4DBD4] bg-white pl-9 pr-10 text-sm text-[#1A1F1C] placeholder:text-[#7E8981] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
                         placeholder={
-                          needsAdminSetup
+                          mode === 'register'
                             ? 'Minimum 8 characters'
                             : 'Enter password'
                         }
@@ -432,11 +720,13 @@ export function LoginPage({ onAuthSuccess }: LoginPageProps) {
                   >
                     <span>
                       {isSubmitting
-                        ? needsAdminSetup
-                          ? 'Creating workspace...'
+                        ? mode === 'register'
+                          ? 'Creating account...'
                           : 'Signing in...'
-                        : needsAdminSetup
-                          ? 'Create Administrator Account'
+                        : mode === 'register'
+                          ? !hasAdmin && role === 'admin'
+                            ? 'Create Organization & Sign In'
+                            : 'Create Account'
                           : 'Sign In'}
                     </span>
                     {!isSubmitting && (
@@ -444,6 +734,32 @@ export function LoginPage({ onAuthSuccess }: LoginPageProps) {
                     )}
                   </button>
                 </form>
+
+                <div className="mt-5 border-t border-[#E8ECE7] pt-4 text-center text-xs text-[#4F5A53]">
+                  {mode === 'login' ? (
+                    <>
+                      Need a GOSETU account?{' '}
+                      <button
+                        type="button"
+                        onClick={() => switchMode('register')}
+                        className="font-semibold text-[#163C2B] hover:underline"
+                      >
+                        Create an account
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      Already have an account?{' '}
+                      <button
+                        type="button"
+                        onClick={() => switchMode('login')}
+                        className="font-semibold text-[#163C2B] hover:underline"
+                      >
+                        Sign in instead
+                      </button>
+                    </>
+                  )}
+                </div>
               </>
             )}
           </div>

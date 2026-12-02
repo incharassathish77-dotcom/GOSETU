@@ -52,6 +52,7 @@ async function request<T>(
 
 export interface AuthStatusResponse {
   needsAdminSetup: boolean;
+  hasAdmin?: boolean;
   organizationName: string;
 }
 
@@ -71,6 +72,22 @@ export const api = {
     password: string;
   }) =>
     request<AuthSuccessResponse>('/api/auth/setup-admin', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  register: (payload: {
+    role: 'admin' | 'field_officer' | 'veterinarian' | 'farmer';
+    fullName: string;
+    email: string;
+    password: string;
+    organizationName?: string;
+    territoryOrUnit?: string;
+    phone?: string;
+    village?: string;
+    qualification?: string;
+  }) =>
+    request<AuthSuccessResponse>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
