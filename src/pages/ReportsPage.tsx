@@ -9,6 +9,7 @@ import type {
   VeterinaryCaseRecord,
   VeterinaryCaseStatus,
 } from '../types/gosetu';
+import { todayIsoDate } from '../utils/date';
 
 interface ReportsPageProps {
   farmers: FarmerRecord[];
@@ -65,7 +66,7 @@ export function ReportsPage({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', 'gosetu_operational_report_2026-11-17.csv');
+    link.setAttribute('download', `gosetu_operational_report_${todayIsoDate()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -203,31 +204,41 @@ export function ReportsPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ECEFEA]">
-                {veterinarians.map((vet) => {
-                  const assigned = cases.filter((c) => c.assignedVetId === vet.id);
-                  const closed = assigned.filter(
-                    (c) => c.status === 'Resolved' || c.status === 'Closed'
-                  ).length;
-                  const active = assigned.length - closed;
-                  return (
-                    <tr key={vet.id}>
-                      <td className="py-2.5">
-                        <div className="font-semibold text-[#1A1F1C]">
-                          {vet.name}
-                        </div>
-                        <div className="text-[11px] text-[#626E66]">
-                          {vet.clusters.join(', ')}
-                        </div>
-                      </td>
-                      <td className="py-2.5 text-right font-mono tabular-nums text-[#163C2B]">
-                        {active}
-                      </td>
-                      <td className="py-2.5 text-right font-mono tabular-nums text-[#166534]">
-                        {closed}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {veterinarians.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="py-6 text-center text-xs text-[#626E66]">
+                      No veterinarians registered yet.
+                    </td>
+                  </tr>
+                ) : (
+                  veterinarians.map((vet) => {
+                    const assigned = cases.filter((c) => c.assignedVetId === vet.id);
+                    const closed = assigned.filter(
+                      (c) => c.status === 'Resolved' || c.status === 'Closed'
+                    ).length;
+                    const active = assigned.length - closed;
+                    return (
+                      <tr key={vet.id}>
+                        <td className="py-2.5">
+                          <div className="font-semibold text-[#1A1F1C]">
+                            {vet.name}
+                          </div>
+                          <div className="text-[11px] text-[#626E66]">
+                            {vet.clusters.length > 0
+                              ? vet.clusters.join(', ')
+                              : 'All clusters'}
+                          </div>
+                        </td>
+                        <td className="py-2.5 text-right font-mono tabular-nums text-[#163C2B]">
+                          {active}
+                        </td>
+                        <td className="py-2.5 text-right font-mono tabular-nums text-[#166534]">
+                          {closed}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>

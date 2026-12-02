@@ -1,6 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { BREEDS_BY_TYPE } from '../../data/mockPhase2Data';
+import { BREEDS_BY_TYPE } from '../../config/constants';
 import type {
   AnimalGender,
   AnimalHealthStatus,
@@ -10,6 +10,21 @@ import type {
   LactationStage,
 } from '../../types/gosetu';
 
+export interface AnimalFormValues {
+  animalId?: string;
+  farmerId: string;
+  earTag: string;
+  nameOrLabel: string;
+  animalType: AnimalType;
+  breed: string;
+  gender: AnimalGender;
+  ageYears: number;
+  ageMonths: number;
+  lactationStage: LactationStage;
+  healthStatus: AnimalHealthStatus;
+  notes?: string;
+}
+
 interface AnimalFormModalProps {
   open: boolean;
   initialAnimal: AnimalRecord | null;
@@ -18,7 +33,7 @@ interface AnimalFormModalProps {
   farmers: FarmerRecord[];
   existingAnimals: AnimalRecord[];
   onClose: () => void;
-  onSave: (animal: AnimalRecord, isEdit: boolean) => void;
+  onSave: (values: AnimalFormValues, isEdit: boolean) => Promise<void> | void;
 }
 
 interface FieldErrors {
@@ -53,6 +68,8 @@ export function AnimalFormModal({
   const [healthStatus, setHealthStatus] = useState<AnimalHealthStatus>('Healthy');
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -71,7 +88,7 @@ export function AnimalFormModal({
     } else {
       const defaultFarmerId = prefilledFarmerId ?? farmers[0]?.farmerId ?? '';
       setFarmerId(defaultFarmerId);
-      setEarTag('IN-MH-');
+      setEarTag('');
       setNameOrLabel('');
       setAnimalType('Cattle');
       setBreed(BREEDS_BY_TYPE.Cattle[0]);
@@ -83,6 +100,8 @@ export function AnimalFormModal({
       setNotes('');
     }
     setErrors({});
+    setSubmitError(null);
+    setIsSaving(false);
   }, [open, initialAnimal, prefilledFarmerId, farmers]);
 
   useEffect(() => {
@@ -122,8 +141,8 @@ export function AnimalFormModal({
     if (!farmerId) {
       nextErrors.farmerId = 'Select the farmer who owns this animal.';
     }
-    if (!cleanTag || cleanTag.length < 6) {
-      nextErrors.earTag = 'Enter a valid ear-tag identifier (e.g. IN-MH-449310).';
+    if (!cleanTag || cleanTag.length < 3) {
+      nextErrors.earTag = 'Enter an ear-tag identifier (at least 3 characters).';
     } else {
       const duplicate = existingAnimals.find(
         (a) =>
@@ -136,7 +155,7 @@ export function AnimalFormModal({
     }
 
     if (!nameOrLabel.trim() || nameOrLabel.trim().length < 2) {
-      nextErrors.nameOrLabel = 'Enter an animal name or local shed label.';
+      nextErrors.nameOrLabel = 'Enter an animal name or shed label.';
     }
     if (!breed) {
       nextErrors.breed = 'Select a breed.';
@@ -157,36 +176,37 @@ export function AnimalFormModal({
     return Object.keys(nextErrors).length === 0;
   };
 
-  const generateNextAnimalId = () => {
-    const maxNum = existingAnimals.reduce((max, item) => {
-      const num = parseInt(item.animalId.replace('ANM-', ''), 10);
-      return Number.isNaN(num) ? max : Math.max(max, num);
-    }, 3076);
-    return `ANM-${maxNum + 1}`;
-  };
-
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
     if (!validate()) return;
 
-    const record: AnimalRecord = {
-      animalId: initialAnimal?.animalId ?? generateNextAnimalId(),
-      earTag: earTag.trim().toUpperCase(),
-      nameOrLabel: nameOrLabel.trim(),
-      farmerId,
-      animalType,
-      breed,
-      gender,
-      ageYears: Number(ageYears),
-      ageMonths: Number(ageMonths),
-      lactationStage,
-      healthStatus,
-      registeredDate: initialAnimal?.registeredDate ?? '17 Nov 2026',
-      lastCheckedDate: initialAnimal?.lastCheckedDate ?? '17 Nov 2026',
-      notes: notes.trim() || undefined,
-    };
-
-    onSave(record, isEdit);
+    setIsSaving(true);
+    try {
+      await onSave(
+        {
+          animalId: initialAnimal?.animalId,
+          earTag: earTag.trim().toUpperCase(),
+          nameOrLabel: nameOrLabel.trim(),
+          farmerId,
+          animalType,
+          breed,
+          gender,
+          ageYears: Number(ageYears),
+          ageMonths: Number(ageMonths),
+          lactationStage,
+          healthStatus,
+          notes: notes.trim() || undefined,
+        },
+        isEdit
+      );
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Failed to save animal record.'
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const availableBreeds = BREEDS_BY_TYPE[animalType];
@@ -214,7 +234,8 @@ export function AnimalFormModal({
                 : 'Register Livestock Animal'}
             </h2>
             <p className="mt-0.5 text-xs text-[#626E66]">
-              Fields marked with <span className="text-[#B91C1C]">*</span> are required for ear-tag registration.
+              Fields marked with <span className="text-[#B91C1C]">*</span> are
+              required for ear-tag registration.
             </p>
           </div>
           <button
@@ -228,6 +249,15 @@ export function AnimalFormModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6 p-6" noValidate>
+          {submitError && (
+            <div
+              role="alert"
+              className="rounded-md border border-[#F3C6C6] bg-[#FEF5F5] px-3.5 py-2.5 text-xs font-medium text-[#991B1B]"
+            >
+              {submitError}
+            </div>
+          )}
+
           {/* Section 1: Ownership & Ear Tag */}
           <div>
             <h3 className="text-xs font-semibold tracking-wide text-[#2D6A4F]">
@@ -248,11 +278,15 @@ export function AnimalFormModal({
                   onChange={(e) => setFarmerId(e.target.value)}
                   className="mt-1.5 h-10 w-full rounded-md border border-[#D4DBD4] bg-white px-3 text-sm text-[#1A1F1C] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B] disabled:bg-[#F7F8F6] disabled:text-[#4F5A53]"
                 >
-                  {farmers.map((f) => (
-                    <option key={f.farmerId} value={f.farmerId}>
-                      {f.fullName} ({f.farmerId}) · {f.village}
-                    </option>
-                  ))}
+                  {farmers.length === 0 ? (
+                    <option value="">Register a farmer first</option>
+                  ) : (
+                    farmers.map((f) => (
+                      <option key={f.farmerId} value={f.farmerId}>
+                        {f.fullName} ({f.farmerId}) · {f.village}
+                      </option>
+                    ))
+                  )}
                 </select>
                 {errors.farmerId && (
                   <p className="mt-1 text-xs text-[#B91C1C]">{errors.farmerId}</p>
@@ -271,7 +305,7 @@ export function AnimalFormModal({
                   type="text"
                   value={earTag}
                   onChange={(e) => setEarTag(e.target.value)}
-                  placeholder="e.g. IN-MH-449310"
+                  placeholder="e.g. TAG-1001"
                   className="mt-1.5 h-10 w-full rounded-md border border-[#D4DBD4] bg-white px-3 font-mono text-sm uppercase text-[#1A1F1C] placeholder:font-sans placeholder:normal-case placeholder:text-[#7E8981] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
                 />
                 {errors.earTag && (
@@ -291,11 +325,13 @@ export function AnimalFormModal({
                   type="text"
                   value={nameOrLabel}
                   onChange={(e) => setNameOrLabel(e.target.value)}
-                  placeholder="e.g. Gauri or Shed-A2"
+                  placeholder="e.g. Cow 01 or Shed-A2"
                   className="mt-1.5 h-10 w-full rounded-md border border-[#D4DBD4] bg-white px-3 text-sm text-[#1A1F1C] placeholder:text-[#7E8981] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
                 />
                 {errors.nameOrLabel && (
-                  <p className="mt-1 text-xs text-[#B91C1C]">{errors.nameOrLabel}</p>
+                  <p className="mt-1 text-xs text-[#B91C1C]">
+                    {errors.nameOrLabel}
+                  </p>
                 )}
               </div>
             </div>
@@ -474,7 +510,7 @@ export function AnimalFormModal({
                   rows={2}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Optional distinctive markings, vaccination batch, or care context"
+                  placeholder="Optional markings, vaccination batch, or care context"
                   className="mt-1.5 w-full rounded-md border border-[#D4DBD4] bg-white px-3 py-2 text-sm text-[#1A1F1C] placeholder:text-[#7E8981] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
                 />
               </div>
@@ -491,9 +527,14 @@ export function AnimalFormModal({
             </button>
             <button
               type="submit"
-              className="rounded-md bg-[#163C2B] px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#102D20] whitespace-nowrap shrink-0"
+              disabled={isSaving || farmers.length === 0}
+              className="rounded-md bg-[#163C2B] px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#102D20] disabled:opacity-60 whitespace-nowrap shrink-0"
             >
-              {isEdit ? 'Save Animal Changes' : 'Register Animal'}
+              {isSaving
+                ? 'Saving...'
+                : isEdit
+                  ? 'Save Animal Changes'
+                  : 'Register Animal'}
             </button>
           </div>
         </form>

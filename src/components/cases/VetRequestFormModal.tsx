@@ -1,32 +1,29 @@
 import { X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import type {
-  AnimalRecord,
-  FarmerRecord,
-  UserRole,
-  VeterinaryCaseRecord,
-} from '../../types/gosetu';
+import type { AnimalRecord, FarmerRecord, UserRole } from '../../types/gosetu';
 
 interface VetRequestFormModalProps {
   open: boolean;
   role: UserRole;
-  reporterName: string;
   lockedFarmerId?: string;
   farmers: FarmerRecord[];
   animals: AnimalRecord[];
-  existingCases: VeterinaryCaseRecord[];
   onClose: () => void;
-  onSubmit: (newCase: VeterinaryCaseRecord) => void;
+  onSubmit: (payload: {
+    farmerId: string;
+    animalId: string;
+    priority: 'Routine' | 'Priority' | 'Urgent';
+    concernSummary: string;
+    fieldObservations?: string;
+  }) => Promise<void> | void;
 }
 
 export function VetRequestFormModal({
   open,
   role,
-  reporterName,
   lockedFarmerId,
   farmers,
   animals,
-  existingCases,
   onClose,
   onSubmit,
 }: VetRequestFormModalProps) {
@@ -37,6 +34,7 @@ export function VetRequestFormModal({
   const [concernSummary, setConcernSummary] = useState('');
   const [fieldObservations, setFieldObservations] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const farmerAnimals = animals.filter((a) => a.farmerId === farmerId);
 
@@ -50,6 +48,7 @@ export function VetRequestFormModal({
     setConcernSummary('');
     setFieldObservations('');
     setError(null);
+    setIsSubmitting(false);
   }, [open, lockedFarmerId, farmers, animals]);
 
   const handleFarmerChange = (nextFarmerId: string) => {
@@ -69,15 +68,7 @@ export function VetRequestFormModal({
 
   if (!open) return null;
 
-  const generateNextId = () => {
-    const maxNum = existingCases.reduce((max, c) => {
-      const num = parseInt(c.caseId.split('-').pop() ?? '0', 10);
-      return Number.isNaN(num) ? max : Math.max(max, num);
-    }, 842);
-    return `REQ-2026-0${maxNum + 1}`;
-  };
-
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -86,58 +77,25 @@ export function VetRequestFormModal({
       return;
     }
 
-    const farmer = farmers.find((f) => f.farmerId === farmerId);
-    const animal = animals.find((a) => a.animalId === animalId);
-    if (!farmer || !animal) {
-      setError('Selected farmer or animal is invalid.');
-      return;
+    setIsSubmitting(true);
+    try {
+      await onSubmit({
+        farmerId,
+        animalId,
+        priority,
+        concernSummary: concernSummary.trim(),
+        fieldObservations:
+          role !== 'farmer' && fieldObservations.trim()
+            ? fieldObservations.trim()
+            : undefined,
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to submit request.'
+      );
+    } finally {
+      setIsSubmitting(false);
     }
-
-    const nowLabel = '17 Nov 2026 · Just now';
-    const caseId = generateNextId();
-
-    const record: VeterinaryCaseRecord = {
-      caseId,
-      requestDate: '17 Nov 2026',
-      submittedTime: 'Just now',
-      farmerId: farmer.farmerId,
-      farmerName: farmer.fullName,
-      village: farmer.village,
-      animalId: animal.animalId,
-      animalTag: animal.earTag,
-      speciesBreed: `${animal.animalType} · ${animal.breed}`,
-      concernSummary: concernSummary.trim(),
-      fieldObservations: fieldObservations.trim() || undefined,
-      reportedBy:
-        role === 'farmer'
-          ? `${farmer.fullName} (Farmer)`
-          : role === 'field_officer'
-            ? `${reporterName} (Officer)`
-            : `${reporterName} (Admin)`,
-      reportedByRole: role,
-      assignedVetId: null,
-      assignedVet: null,
-      priority,
-      status: 'Submitted',
-      lastUpdated: nowLabel,
-      timeline: [
-        {
-          id: `EVT-${Date.now()}`,
-          timestamp: nowLabel,
-          actor: reporterName,
-          role:
-            role === 'farmer'
-              ? 'Farmer'
-              : role === 'field_officer'
-                ? 'Field Officer'
-                : 'Organization Administrator',
-          title: 'Veterinary assistance request submitted',
-          detail: concernSummary.trim(),
-        },
-      ],
-    };
-
-    onSubmit(record);
   };
 
   return (
@@ -199,11 +157,15 @@ export function VetRequestFormModal({
                 onChange={(e) => handleFarmerChange(e.target.value)}
                 className="mt-1.5 h-10 w-full rounded-md border border-[#D4DBD4] bg-white px-3 text-sm text-[#1A1F1C]"
               >
-                {farmers.map((f) => (
-                  <option key={f.farmerId} value={f.farmerId}>
-                    {f.fullName} ({f.village}) · {f.farmerId}
-                  </option>
-                ))}
+                {farmers.length === 0 ? (
+                  <option value="">No farmers registered</option>
+                ) : (
+                  farmers.map((f) => (
+                    <option key={f.farmerId} value={f.farmerId}>
+                      {f.fullName} ({f.village}) · {f.farmerId}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           )}
@@ -300,10 +262,10 @@ export function VetRequestFormModal({
             </button>
             <button
               type="submit"
-              disabled={farmerAnimals.length === 0}
+              disabled={farmerAnimals.length === 0 || isSubmitting}
               className="rounded-md bg-[#163C2B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#102D20] disabled:opacity-50"
             >
-              Submit Request
+              {isSubmitting ? 'Submitting...' : 'Submit Request'}
             </button>
           </div>
         </form>

@@ -208,12 +208,6 @@ export function SidebarNav({
                           <span className="truncate">{item.label}</span>
                         )}
                       </span>
-
-                      {!isCollapsedDesktop && item.phaseLabel && (
-                        <span className="font-mono text-[10px] text-[#7E8981] shrink-0">
-                          {item.phaseLabel}
-                        </span>
-                      )}
                     </button>
                   </li>
                 );

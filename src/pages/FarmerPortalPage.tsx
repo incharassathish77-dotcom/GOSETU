@@ -283,7 +283,7 @@ export function FarmerPortalPage({
     );
   }
 
-  // Farmer Home Dashboard Overview (Phase 2)
+  // Farmer Home Dashboard Overview
   return (
     <div className="space-y-6">
       <ToastBanner message={toastMessage} onDismiss={onDismissToast} />
@@ -371,25 +371,31 @@ export function FarmerPortalPage({
         </div>
 
         <div className="mt-4 divide-y divide-[#ECEFEA]">
-          {myAnimals.map((animal) => (
-            <div
-              key={animal.animalId}
-              className="flex items-center justify-between gap-3 py-3 text-xs"
-            >
-              <div>
-                <p className="font-semibold text-[#1A1F1C]">
-                  {animal.nameOrLabel}{' '}
-                  <span className="font-mono font-normal text-[#163C2B]">
-                    ({animal.earTag})
-                  </span>
-                </p>
-                <p className="mt-0.5 text-[#626E66]">
-                  {animal.animalType} · {animal.breed} · {animal.lactationStage}
-                </p>
+          {myAnimals.length === 0 ? (
+            <p className="py-6 text-center text-xs text-[#626E66]">
+              No animals registered yet. Register an animal to track health and submit requests.
+            </p>
+          ) : (
+            myAnimals.map((animal) => (
+              <div
+                key={animal.animalId}
+                className="flex items-center justify-between gap-3 py-3 text-xs"
+              >
+                <div>
+                  <p className="font-semibold text-[#1A1F1C]">
+                    {animal.nameOrLabel}{' '}
+                    <span className="font-mono font-normal text-[#163C2B]">
+                      ({animal.earTag})
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-[#626E66]">
+                    {animal.animalType} · {animal.breed} · {animal.lactationStage}
+                  </p>
+                </div>
+                <AnimalHealthBadge status={animal.healthStatus} />
               </div>
-              <AnimalHealthBadge status={animal.healthStatus} />
-            </div>
-          ))}
+            ))
+          )}
         </div>
       </section>
 

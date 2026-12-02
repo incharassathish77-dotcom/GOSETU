@@ -27,12 +27,14 @@ import type {
   VeterinaryCaseRecord,
   VeterinaryCaseStatus,
 } from '../types/gosetu';
+import { formatLongHeaderDate } from '../utils/date';
 
 interface AdminDashboardPageProps {
   account: StakeholderAccount;
   globalSearch: string;
   onClearGlobalSearch: () => void;
   onNavigateModule: (navId: string) => void;
+  onRefresh: () => Promise<void> | void;
   totalFarmersCount: number;
   totalAnimalsCount: number;
   officers: FieldOfficerOption[];
@@ -75,6 +77,7 @@ export function AdminDashboardPage({
   globalSearch,
   onClearGlobalSearch,
   onNavigateModule,
+  onRefresh,
   totalFarmersCount,
   totalAnimalsCount,
   officers,
@@ -284,11 +287,13 @@ export function AdminDashboardPage({
     0
   );
 
-  const handleSimulatedRefresh = () => {
+  const handleRefresh = async () => {
     setIsRefreshing(true);
-    window.setTimeout(() => {
+    try {
+      await onRefresh();
+    } finally {
       setIsRefreshing(false);
-    }, 400);
+    }
   };
 
   const resetCaseFilters = () => {
@@ -403,7 +408,7 @@ export function AdminDashboardPage({
       <div className="flex flex-col gap-4 border-b border-[#E2E6E1] pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-xs font-medium text-[#52796F]">
-            Tuesday, 17 November 2026
+            {formatLongHeaderDate()}
             <span className="mx-2 text-[#C2CBC3]" aria-hidden="true">
               ·
             </span>
@@ -449,7 +454,7 @@ export function AdminDashboardPage({
 
           <button
             type="button"
-            onClick={handleSimulatedRefresh}
+            onClick={handleRefresh}
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#D7DDD7] bg-white px-3 text-xs font-medium text-[#3D4640] transition-colors hover:bg-[#F1F3F0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163C2B] whitespace-nowrap shrink-0"
           >
             <RefreshCw
@@ -603,8 +608,8 @@ export function AdminDashboardPage({
           rowKey={(row) => row.caseId}
           onRowClick={(row) => setSelectedCase(row)}
           isLoading={isRefreshing}
-          emptyTitle="No matching veterinary requests"
-          emptyDescription="No sample requests match your current search or status filter."
+          emptyTitle="No veterinary requests found"
+          emptyDescription="Submitted veterinary assistance requests will appear here."
           emptyActionLabel="Reset filters"
           onEmptyAction={resetCaseFilters}
         />
@@ -658,41 +663,47 @@ export function AdminDashboardPage({
           </div>
 
           <div className="flex-1 divide-y divide-[#ECEFEA]">
-            {filteredVisits.map((visit) => (
-              <div
-                key={visit.visitId}
-                className="flex items-start justify-between gap-4 px-5 py-3.5"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="font-semibold text-[#1A1F1C]">
-                      {visit.farmerName}
-                    </span>
-                    <span className="text-[#C2CBC3]" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="text-[#4F5A53]">
-                      Officer: {visit.fieldOfficer}
-                    </span>
+            {filteredVisits.length === 0 ? (
+              <p className="px-5 py-8 text-center text-xs text-[#626E66]">
+                No farm visits scheduled yet.
+              </p>
+            ) : (
+              filteredVisits.map((visit) => (
+                <div
+                  key={visit.visitId}
+                  className="flex items-start justify-between gap-4 px-5 py-3.5"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <span className="font-semibold text-[#1A1F1C]">
+                        {visit.farmerName}
+                      </span>
+                      <span className="text-[#C2CBC3]" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="text-[#4F5A53]">
+                        Officer: {visit.fieldOfficer}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#4F5A53]">{visit.purpose}</p>
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#626E66]">
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="h-3 w-3 text-[#52796F]" aria-hidden="true" />
+                        <span>{visit.location}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <CalendarDays
+                          className="h-3 w-3 text-[#52796F]"
+                          aria-hidden="true"
+                        />
+                        <span>{visit.scheduledDate}</span>
+                      </span>
+                    </div>
                   </div>
-                  <p className="text-xs text-[#4F5A53]">{visit.purpose}</p>
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#626E66]">
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin className="h-3 w-3 text-[#52796F]" aria-hidden="true" />
-                      <span>{visit.location}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1 tabular-nums">
-                      <CalendarDays
-                        className="h-3 w-3 text-[#52796F]"
-                        aria-hidden="true"
-                      />
-                      <span>{visit.scheduledDate}</span>
-                    </span>
-                  </div>
+                  <StatusBadge status={visit.status} compact />
                 </div>
-                <StatusBadge status={visit.status} compact />
-              </div>
-            ))}
+              ))
+            )}
           </div>
 
           <div className="border-t border-[#ECEFEA] bg-[#FAFBF9] px-5 py-3 text-right">
@@ -744,42 +755,48 @@ export function AdminDashboardPage({
           </div>
 
           <div className="flex-1 divide-y divide-[#ECEFEA]">
-            {filteredFollowUps.map((item) => (
-              <div
-                key={item.followUpId}
-                className="flex items-start justify-between gap-4 px-5 py-3.5"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="font-mono font-medium text-[#1A1F1C] tabular-nums">
-                      {item.caseId}
-                    </span>
-                    <span className="text-[#C2CBC3]" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="font-semibold text-[#1A1F1C]">
-                      {item.farmerName}
-                    </span>
-                    <span className="text-[#C2CBC3]" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="font-mono text-[#163C2B] tabular-nums">
-                      {item.animalTag}
-                    </span>
+            {filteredFollowUps.length === 0 ? (
+              <p className="px-5 py-8 text-center text-xs text-[#626E66]">
+                No follow-ups scheduled yet.
+              </p>
+            ) : (
+              filteredFollowUps.map((item) => (
+                <div
+                  key={item.followUpId}
+                  className="flex items-start justify-between gap-4 px-5 py-3.5"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <span className="font-mono font-medium text-[#1A1F1C] tabular-nums">
+                        {item.caseId}
+                      </span>
+                      <span className="text-[#C2CBC3]" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-semibold text-[#1A1F1C]">
+                        {item.farmerName}
+                      </span>
+                      <span className="text-[#C2CBC3]" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-mono text-[#163C2B] tabular-nums">
+                        {item.animalTag}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#4F5A53]">{item.instructionNote}</p>
+                    <p className="text-[11px] text-[#626E66]">
+                      Assigned: {item.assignedPerson}
+                      <span className="mx-1.5 text-[#C2CBC3]" aria-hidden="true">
+                        ·
+                      </span>
+                      Follow-up Date:{' '}
+                      <span className="font-medium tabular-nums">{item.dueDate}</span>
+                    </p>
                   </div>
-                  <p className="text-xs text-[#4F5A53]">{item.instructionNote}</p>
-                  <p className="text-[11px] text-[#626E66]">
-                    Assigned: {item.assignedPerson}
-                    <span className="mx-1.5 text-[#C2CBC3]" aria-hidden="true">
-                      ·
-                    </span>
-                    Follow-up Date:{' '}
-                    <span className="font-medium tabular-nums">{item.dueDate}</span>
-                  </p>
+                  <StatusBadge status={item.status} compact />
                 </div>
-                <StatusBadge status={item.status} compact />
-              </div>
-            ))}
+              ))
+            )}
           </div>
 
           <div className="border-t border-[#ECEFEA] bg-[#FAFBF9] px-5 py-3 text-right">
@@ -819,51 +836,57 @@ export function AdminDashboardPage({
           </span>
         </div>
 
-        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {clusterOperations.map((cluster) => {
-            const pct =
-              cluster.totalScheduled > 0
-                ? Math.round(
-                    (cluster.completedVisits / cluster.totalScheduled) * 100
-                  )
-                : 0;
-            return (
-              <div
-                key={cluster.clusterName}
-                className="rounded-md border border-[#ECEFEA] bg-[#FAFBF9] p-4"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-semibold text-[#1A1F1C]">
-                      {cluster.clusterName}
-                    </h3>
-                    <p className="mt-0.5 text-[11px] text-[#626E66]">
-                      Officer: {cluster.officerName}
-                    </p>
+        {clusterOperations.length === 0 ? (
+          <p className="mt-5 rounded-md border border-[#ECEFEA] bg-[#FAFBF9] px-4 py-6 text-center text-xs text-[#626E66]">
+            Add field officers to monitor visit progress across sub-clusters.
+          </p>
+        ) : (
+          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {clusterOperations.map((cluster) => {
+              const pct =
+                cluster.totalScheduled > 0
+                  ? Math.round(
+                      (cluster.completedVisits / cluster.totalScheduled) * 100
+                    )
+                  : 0;
+              return (
+                <div
+                  key={`${cluster.clusterName}-${cluster.officerName}`}
+                  className="rounded-md border border-[#ECEFEA] bg-[#FAFBF9] p-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-semibold text-[#1A1F1C]">
+                        {cluster.clusterName}
+                      </h3>
+                      <p className="mt-0.5 text-[11px] text-[#626E66]">
+                        Officer: {cluster.officerName}
+                      </p>
+                    </div>
+                    <span className="font-mono text-xs font-semibold text-[#163C2B] tabular-nums">
+                      {pct}%
+                    </span>
                   </div>
-                  <span className="font-mono text-xs font-semibold text-[#163C2B] tabular-nums">
-                    {pct}%
-                  </span>
-                </div>
 
-                <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#E2E6E1]">
-                  <div
-                    className="h-full rounded-full bg-[#2D6A4F]"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
+                  <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#E2E6E1]">
+                    <div
+                      className="h-full rounded-full bg-[#2D6A4F]"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
 
-                <div className="mt-3 flex items-center justify-between text-[11px] text-[#4F5A53] tabular-nums">
-                  <span>{cluster.completedVisits} completed</span>
-                  <span>{cluster.pendingVisits} pending</span>
+                  <div className="mt-3 flex items-center justify-between text-[11px] text-[#4F5A53] tabular-nums">
+                    <span>{cluster.completedVisits} completed</span>
+                    <span>{cluster.pendingVisits} pending</span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#626E66] tabular-nums">
+                    {cluster.observationsSubmitted} animal observations logged
+                  </p>
                 </div>
-                <p className="mt-1 text-[11px] text-[#626E66] tabular-nums">
-                  {cluster.observationsSubmitted} animal observations logged
-                </p>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Case Details & Activity Timeline Preview Modal */}

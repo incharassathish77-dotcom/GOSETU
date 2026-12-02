@@ -1,25 +1,29 @@
 import { ShieldAlert, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { AnimalRecord, FarmVisitRecord, VisitObservation } from '../../types/gosetu';
+import type { AnimalRecord, FarmVisitRecord } from '../../types/gosetu';
 
 interface ObservationModalProps {
   open: boolean;
   visit: FarmVisitRecord | null;
   farmerAnimals: AnimalRecord[];
-  officerName: string;
   onClose: () => void;
   onSave: (
     visitId: string,
-    observation: VisitObservation,
-    raiseVetRequest: boolean
-  ) => void;
+    payload: {
+      animalId: string;
+      farmerConcern: string;
+      observableSymptoms: string;
+      appetiteAndYieldNote: string;
+      temperatureNote: string;
+      raiseVetRequest: boolean;
+    }
+  ) => Promise<void> | void;
 }
 
 export function ObservationModal({
   open,
   visit,
   farmerAnimals,
-  officerName,
   onClose,
   onSave,
 }: ObservationModalProps) {
@@ -30,6 +34,7 @@ export function ObservationModal({
   const [temperatureNote, setTemperatureNote] = useState('');
   const [raiseVetRequest, setRaiseVetRequest] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -40,6 +45,7 @@ export function ObservationModal({
     setTemperatureNote('');
     setRaiseVetRequest(false);
     setError(null);
+    setIsSaving(false);
   }, [open, farmerAnimals]);
 
   useEffect(() => {
@@ -53,7 +59,7 @@ export function ObservationModal({
 
   if (!open || !visit) return null;
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -64,24 +70,25 @@ export function ObservationModal({
       return;
     }
 
-    const animal = farmerAnimals.find((a) => a.animalId === animalId);
-    if (!animal) return;
-
-    const observation: VisitObservation = {
-      id: `OBS-${Date.now().toString().slice(-4)}`,
-      animalId: animal.animalId,
-      animalTag: animal.earTag,
-      animalName: animal.nameOrLabel,
-      farmerConcern: farmerConcern.trim(),
-      observableSymptoms: observableSymptoms.trim(),
-      appetiteAndYieldNote:
-        appetiteAndYieldNote.trim() || 'Normal feed and water intake observed.',
-      temperatureNote: temperatureNote.trim() || 'Not measured on-site',
-      recordedAt: '17 Nov 2026 · Just now',
-      recordedBy: officerName,
-    };
-
-    onSave(visit.visitId, observation, raiseVetRequest);
+    setIsSaving(true);
+    try {
+      await onSave(visit.visitId, {
+        animalId,
+        farmerConcern: farmerConcern.trim(),
+        observableSymptoms: observableSymptoms.trim(),
+        appetiteAndYieldNote:
+          appetiteAndYieldNote.trim() ||
+          'Normal feed and water intake observed.',
+        temperatureNote: temperatureNote.trim() || 'Not measured on-site',
+        raiseVetRequest,
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to save observation.'
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -119,7 +126,6 @@ export function ObservationModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
-          {/* Role Policy Reminder */}
           <div className="flex items-start gap-2.5 rounded-md border border-[#E2E6E1] bg-[#FAFBF9] px-3.5 py-2.5 text-xs text-[#4F5A53]">
             <ShieldAlert
               className="mt-0.5 h-4 w-4 shrink-0 text-[#2D6A4F]"
@@ -154,11 +160,15 @@ export function ObservationModal({
               onChange={(e) => setAnimalId(e.target.value)}
               className="mt-1.5 h-10 w-full rounded-md border border-[#D4DBD4] bg-white px-3 text-sm text-[#1A1F1C] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
             >
-              {farmerAnimals.map((a) => (
-                <option key={a.animalId} value={a.animalId}>
-                  {a.nameOrLabel} ({a.earTag}) · {a.animalType} · {a.breed}
-                </option>
-              ))}
+              {farmerAnimals.length === 0 ? (
+                <option value="">No registered animals for this farmer</option>
+              ) : (
+                farmerAnimals.map((a) => (
+                  <option key={a.animalId} value={a.animalId}>
+                    {a.nameOrLabel} ({a.earTag}) · {a.animalType} · {a.breed}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -209,7 +219,7 @@ export function ObservationModal({
                 type="text"
                 value={appetiteAndYieldNote}
                 onChange={(e) => setAppetiteAndYieldNote(e.target.value)}
-                placeholder="e.g. Reduced fodder; yield down 20%"
+                placeholder="e.g. Reduced fodder; yield down"
                 className="mt-1.5 h-10 w-full rounded-md border border-[#D4DBD4] bg-white px-3 text-sm text-[#1A1F1C] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
               />
             </div>
@@ -260,9 +270,10 @@ export function ObservationModal({
             </button>
             <button
               type="submit"
-              className="rounded-md bg-[#163C2B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#102D20]"
+              disabled={farmerAnimals.length === 0 || isSaving}
+              className="rounded-md bg-[#163C2B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#102D20] disabled:opacity-50"
             >
-              Save Observation
+              {isSaving ? 'Saving...' : 'Save Observation'}
             </button>
           </div>
         </form>

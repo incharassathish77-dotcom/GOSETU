@@ -12,6 +12,7 @@ import type {
   StakeholderAccount,
   VeterinaryCaseRecord,
 } from '../types/gosetu';
+import { formatLongHeaderDate } from '../utils/date';
 
 interface VetWorkspacePageProps {
   account: StakeholderAccount;
@@ -57,7 +58,7 @@ export function VetWorkspacePage({
       <div className="flex flex-col gap-4 border-b border-[#E2E6E1] pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-medium text-[#52796F]">
-            Tuesday, 17 November 2026 · {account.territoryOrUnit}
+            {formatLongHeaderDate()} · {account.territoryOrUnit}
           </p>
           <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight text-[#1A1F1C]">
             Clinical Caseload — {account.fullName}
@@ -152,35 +153,43 @@ export function VetWorkspacePage({
           </div>
 
           <div className="divide-y divide-[#ECEFEA]">
-            {myCases.map((c) => (
-              <button
-                key={c.caseId}
-                type="button"
-                onClick={() => onOpenCase(c.caseId)}
-                className="flex w-full items-start justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-[#FAFBF9]"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-mono font-semibold text-[#163C2B]">
-                      {c.caseId}
-                    </span>
-                    <span className="text-[#C2CBC3]">·</span>
-                    <span className="font-semibold text-[#1A1F1C]">
-                      {c.farmerName} ({c.village})
-                    </span>
-                    <span className="text-[#C2CBC3]">·</span>
-                    <span className="font-mono text-[#4F5A53]">
-                      {c.animalTag}
-                    </span>
+            {myCases.length === 0 ? (
+              <p className="px-5 py-8 text-xs text-[#626E66]">
+                No veterinary cases are assigned to you yet.
+              </p>
+            ) : (
+              myCases.map((c) => (
+                <button
+                  key={c.caseId}
+                  type="button"
+                  onClick={() => onOpenCase(c.caseId)}
+                  className="flex w-full items-start justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-[#FAFBF9]"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-mono font-semibold text-[#163C2B]">
+                        {c.caseId}
+                      </span>
+                      <span className="text-[#C2CBC3]">·</span>
+                      <span className="font-semibold text-[#1A1F1C]">
+                        {c.farmerName} ({c.village})
+                      </span>
+                      <span className="text-[#C2CBC3]">·</span>
+                      <span className="font-mono text-[#4F5A53]">
+                        {c.animalTag}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-[#4F5A53]">
+                      {c.concernSummary}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#626E66]">
+                      Last updated {c.lastUpdated}
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs text-[#4F5A53]">{c.concernSummary}</p>
-                  <p className="mt-1 text-[11px] text-[#626E66]">
-                    Last updated {c.lastUpdated}
-                  </p>
-                </div>
-                <StatusBadge status={c.status} compact />
-              </button>
-            ))}
+                  <StatusBadge status={c.status} compact />
+                </button>
+              ))
+            )}
           </div>
         </section>
 

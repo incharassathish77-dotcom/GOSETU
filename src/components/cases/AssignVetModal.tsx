@@ -76,52 +76,60 @@ export function AssignVetModal({
             <span className="block text-xs font-semibold text-[#3D4640]">
               Select Panel Veterinarian
             </span>
-            <div className="mt-2 space-y-2">
-              {veterinarians.map((vet) => {
-                const activeCount = allCases.filter(
-                  (c) =>
-                    c.assignedVetId === vet.id &&
-                    c.status !== 'Closed' &&
-                    c.status !== 'Cancelled'
-                ).length;
-                const isSelected = vet.id === selectedVetId;
-                return (
-                  <label
-                    key={vet.id}
-                    className={`flex cursor-pointer items-start justify-between rounded-md border p-3 text-xs transition-colors ${
-                      isSelected
-                        ? 'border-[#163C2B] bg-[#EDF2EE]'
-                        : 'border-[#E2E6E1] bg-white hover:bg-[#FAFBF9]'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2.5">
-                      <input
-                        type="radio"
-                        name="assign-vet"
-                        checked={isSelected}
-                        onChange={() => setSelectedVetId(vet.id)}
-                        className="mt-0.5 text-[#163C2B] focus:ring-[#163C2B]"
-                      />
-                      <div>
-                        <p className="font-semibold text-[#1A1F1C]">{vet.name}</p>
-                        <p className="text-[11px] text-[#4F5A53]">
-                          {vet.specialization}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-[#626E66]">
-                          Clusters: {vet.clusters.join(', ')}
-                        </p>
+            {veterinarians.length === 0 ? (
+              <p className="mt-2 rounded-md border border-[#F3D9A6] bg-[#FEF6E7] px-3 py-2.5 text-xs text-[#92400E]">
+                No veterinarians have been added yet. Add a panel veterinarian in the Veterinarians section before assigning cases.
+              </p>
+            ) : (
+              <div className="mt-2 space-y-2">
+                {veterinarians.map((vet) => {
+                  const activeCount = allCases.filter(
+                    (c) =>
+                      c.assignedVetId === vet.id &&
+                      c.status !== 'Closed' &&
+                      c.status !== 'Cancelled'
+                  ).length;
+                  const isSelected = vet.id === selectedVetId;
+                  return (
+                    <label
+                      key={vet.id}
+                      className={`flex cursor-pointer items-start justify-between rounded-md border p-3 text-xs transition-colors ${
+                        isSelected
+                          ? 'border-[#163C2B] bg-[#EDF2EE]'
+                          : 'border-[#E2E6E1] bg-white hover:bg-[#FAFBF9]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="assign-vet"
+                          checked={isSelected}
+                          onChange={() => setSelectedVetId(vet.id)}
+                          className="mt-0.5 text-[#163C2B] focus:ring-[#163C2B]"
+                        />
+                        <div>
+                          <p className="font-semibold text-[#1A1F1C]">{vet.name}</p>
+                          <p className="text-[11px] text-[#4F5A53]">
+                            {vet.specialization}
+                          </p>
+                          {vet.clusters.length > 0 && (
+                            <p className="mt-0.5 text-[11px] text-[#626E66]">
+                              Clusters: {vet.clusters.join(', ')}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <span className="font-mono text-[11px] font-semibold text-[#163C2B] tabular-nums">
-                        {activeCount} active
-                      </span>
-                      <p className="text-[10px] text-[#626E66]">{vet.availability}</p>
-                    </div>
-                  </label>
-                );
-              })}
-            </div>
+                      <div className="text-right shrink-0">
+                        <span className="font-mono text-[11px] font-semibold text-[#163C2B] tabular-nums">
+                          {activeCount} active
+                        </span>
+                        <p className="text-[10px] text-[#626E66]">{vet.availability}</p>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div>
@@ -151,7 +159,8 @@ export function AssignVetModal({
             </button>
             <button
               type="submit"
-              className="rounded-md bg-[#163C2B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#102D20]"
+              disabled={veterinarians.length === 0 || !selectedVetId}
+              className="rounded-md bg-[#163C2B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#102D20] disabled:opacity-50"
             >
               Confirm Assignment
             </button>

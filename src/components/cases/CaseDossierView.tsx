@@ -25,6 +25,7 @@ import type {
   VeterinaryCaseRecord,
   VeterinaryCaseStatus,
 } from '../../types/gosetu';
+import { addDaysIsoDate, formatDateTimeLabel } from '../../utils/date';
 
 interface CaseDossierViewProps {
   role: UserRole;
@@ -54,7 +55,7 @@ interface CaseDossierViewProps {
 
 export function CaseDossierView({
   role,
-  vetName = 'Dr. Kavita Nair',
+  vetName = '',
   caseRecord,
   farmer,
   animal,
@@ -105,7 +106,7 @@ export function CaseDossierView({
 
   // Follow-up scheduling form (Veterinarian)
   const [followUpOpen, setFollowUpOpen] = useState(false);
-  const [followUpDueDate, setFollowUpDueDate] = useState('2026-11-19');
+  const [followUpDueDate, setFollowUpDueDate] = useState(() => addDaysIsoDate(2));
   const [followUpInstruction, setFollowUpInstruction] = useState('');
   const [followUpError, setFollowUpError] = useState<string | null>(null);
 
@@ -164,7 +165,7 @@ export function CaseDossierView({
     const cleanedMeds = medications.filter((m) => m.name.trim().length > 0);
 
     const consultation: ConsultationDetails = {
-      examDate: '17 Nov 2026 · Just now',
+      examDate: formatDateTimeLabel(),
       vitalNotes: vitalNotes.trim() || 'Recorded during consultation',
       examFindings: examFindings.trim(),
       diagnosis: diagnosis.trim(),

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { NavItemConfig, NotificationItem, StakeholderAccount, UserRole } from '../../types/gosetu';
+import type { NavItemConfig, NotificationItem, StakeholderAccount } from '../../types/gosetu';
 import { NotificationPanel } from '../ui/NotificationPanel';
 import { SidebarNav } from './SidebarNav';
 import { TopNavBar } from './TopNavBar';
@@ -12,7 +12,6 @@ interface AppShellProps {
   globalSearch: string;
   onGlobalSearchChange: (value: string) => void;
   onSelectNav: (id: string) => void;
-  onSwitchRole: (role: UserRole) => void;
   onRequestSignOut: () => void;
   notifications: NotificationItem[];
   onMarkNotificationRead: (id: string) => void;
@@ -28,7 +27,6 @@ export function AppShell({
   globalSearch,
   onGlobalSearchChange,
   onSelectNav,
-  onSwitchRole,
   onRequestSignOut,
   notifications,
   onMarkNotificationRead,
@@ -64,7 +62,6 @@ export function AppShell({
           unreadCount={unreadCount}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenNotifications={() => setNotificationsOpen(true)}
-          onSwitchRole={onSwitchRole}
           onRequestSignOut={onRequestSignOut}
         />
 

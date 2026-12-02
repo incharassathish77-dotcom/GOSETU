@@ -1,26 +1,13 @@
-import { useState } from 'react';
-import { AnimalFormModal } from './components/animals/AnimalFormModal';
+import { useCallback, useState } from 'react';
+import { AnimalFormModal, type AnimalFormValues } from './components/animals/AnimalFormModal';
 import { AssignVetModal } from './components/cases/AssignVetModal';
 import { VetRequestFormModal } from './components/cases/VetRequestFormModal';
-import { FarmerFormModal } from './components/farmers/FarmerFormModal';
+import { FarmerFormModal, type FarmerFormValues } from './components/farmers/FarmerFormModal';
 import { AppShell } from './components/layout/AppShell';
 import { FarmVisitFormModal } from './components/operations/FarmVisitFormModal';
 import { ObservationModal } from './components/operations/ObservationModal';
 import { ConfirmationDialog } from './components/ui/ConfirmationDialog';
-import {
-  INITIAL_NOTIFICATIONS,
-  ROLE_NAV_CONFIG,
-  STAKEHOLDER_ACCOUNTS,
-  UTILITY_NAV_ITEMS,
-} from './data/mockPhase1Data';
-import { INITIAL_ANIMALS, INITIAL_FARMERS } from './data/mockPhase2Data';
-import {
-  INITIAL_FARM_VISITS,
-  INITIAL_FIELD_OFFICERS,
-  INITIAL_FOLLOW_UPS,
-  INITIAL_VETERINARIANS,
-  INITIAL_VETERINARY_CASES,
-} from './data/mockWorkflowData';
+import { ROLE_NAV_CONFIG, UTILITY_NAV_ITEMS } from './config/constants';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AnimalsPage } from './pages/AnimalsPage';
 import { FarmVisitsPage } from './pages/FarmVisitsPage';
@@ -35,41 +22,29 @@ import { UtilityPages } from './pages/UtilityPages';
 import { VetWorkspacePage } from './pages/VetWorkspacePage';
 import { VeterinariansPage } from './pages/VeterinariansPage';
 import { VeterinaryCasesPage } from './pages/VeterinaryCasesPage';
+import { api } from './services/api';
 import type {
   AnimalRecord,
   ConsultationDetails,
   FarmVisitRecord,
   FarmerRecord,
-  FieldOfficerOption,
-  FollowUpRecord,
-  NotificationItem,
+  OrganizationSettings,
   StakeholderAccount,
-  UserRole,
   VeterinarianRecord,
   VeterinaryCaseRecord,
   VeterinaryCaseStatus,
-  VisitObservation,
+  WorkspacePayload,
 } from './types/gosetu';
 
 export default function App() {
-  const [activeAccount, setActiveAccount] = useState<StakeholderAccount | null>(null);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [workspace, setWorkspace] = useState<WorkspacePayload | null>(null);
+  const [loadingWorkspace, setLoadingWorkspace] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+
   const [activeNavId, setActiveNavId] = useState<string>('dashboard');
   const [globalSearch, setGlobalSearch] = useState<string>('');
-  const [notifications, setNotifications] = useState<NotificationItem[]>(
-    INITIAL_NOTIFICATIONS
-  );
   const [signOutDialogOpen, setSignOutDialogOpen] = useState(false);
-
-  // Shared Cooperative Domain State (Phases 2-6)
-  const [farmers, setFarmers] = useState<FarmerRecord[]>(INITIAL_FARMERS);
-  const [animals, setAnimals] = useState<AnimalRecord[]>(INITIAL_ANIMALS);
-  const [officers] = useState<FieldOfficerOption[]>(INITIAL_FIELD_OFFICERS);
-  const [veterinarians] = useState<VeterinarianRecord[]>(INITIAL_VETERINARIANS);
-  const [visits, setVisits] = useState<FarmVisitRecord[]>(INITIAL_FARM_VISITS);
-  const [cases, setCases] = useState<VeterinaryCaseRecord[]>(
-    INITIAL_VETERINARY_CASES
-  );
-  const [followUps, setFollowUps] = useState<FollowUpRecord[]>(INITIAL_FOLLOW_UPS);
 
   // Selection State
   const [selectedFarmerId, setSelectedFarmerId] = useState<string | null>(null);
@@ -96,24 +71,6 @@ export default function App() {
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const pushNotification = (
-    title: string,
-    detail: string,
-    category: NotificationItem['category']
-  ) => {
-    setNotifications((prev) => [
-      {
-        id: `NTF-${Date.now()}`,
-        title,
-        detail,
-        timestamp: 'Just now',
-        category,
-        unread: true,
-      },
-      ...prev,
-    ]);
-  };
-
   const resetViewSelections = () => {
     setGlobalSearch('');
     setSelectedFarmerId(null);
@@ -122,23 +79,42 @@ export default function App() {
     setToastMessage(null);
   };
 
-  const handleLoginSuccess = (account: StakeholderAccount) => {
-    setActiveAccount(account);
-    setActiveNavId('dashboard');
-    resetViewSelections();
-  };
+  const refreshWorkspace = useCallback(
+    async (tokenOverride?: string) => {
+      const token = tokenOverride ?? authToken;
+      if (!token) return;
+      const nextWorkspace = await api.getWorkspace(token);
+      setWorkspace(nextWorkspace);
+    },
+    [authToken]
+  );
 
-  const handleSwitchRole = (role: UserRole) => {
-    const nextAccount = STAKEHOLDER_ACCOUNTS.find((a) => a.role === role);
-    if (!nextAccount) return;
-    setActiveAccount(nextAccount);
+  const handleAuthSuccess = async (
+    token: string,
+    _account: StakeholderAccount
+  ) => {
+    setAuthToken(token);
+    setWorkspaceError(null);
+    setLoadingWorkspace(true);
     setActiveNavId('dashboard');
     resetViewSelections();
+    try {
+      const data = await api.getWorkspace(token);
+      setWorkspace(data);
+    } catch (err) {
+      setWorkspaceError(
+        err instanceof Error ? err.message : 'Unable to load workspace.'
+      );
+    } finally {
+      setLoadingWorkspace(false);
+    }
   };
 
   const handleConfirmSignOut = () => {
     setSignOutDialogOpen(false);
-    setActiveAccount(null);
+    setAuthToken(null);
+    setWorkspace(null);
+    setWorkspaceError(null);
     setActiveNavId('dashboard');
     resetViewSelections();
   };
@@ -151,14 +127,128 @@ export default function App() {
     setToastMessage(null);
   };
 
-  const handleMarkNotificationRead = (id: string) => {
-    setNotifications((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, unread: false } : item))
+  const handleMarkNotificationRead = async (id: string) => {
+    if (!authToken) return;
+    setWorkspace((prev) =>
+      prev
+        ? {
+            ...prev,
+            notifications: prev.notifications.map((item) =>
+              item.id === id ? { ...item, unread: false } : item
+            ),
+          }
+        : prev
+    );
+    try {
+      await api.markNotificationRead(authToken, id);
+    } catch {
+      await refreshWorkspace();
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    if (!authToken) return;
+    setWorkspace((prev) =>
+      prev
+        ? {
+            ...prev,
+            notifications: prev.notifications.map((item) => ({
+              ...item,
+              unread: false,
+            })),
+          }
+        : prev
+    );
+    try {
+      await api.markAllNotificationsRead(authToken);
+    } catch {
+      await refreshWorkspace();
+    }
+  };
+
+  // --- Organization Settings & Staff ---
+  const handleSaveSettings = async (nextSettings: OrganizationSettings) => {
+    if (!authToken) return;
+    await api.updateSettings(authToken, nextSettings);
+    await refreshWorkspace();
+    setToastMessage('Organization settings updated.');
+  };
+
+  const handleCreateOfficer = async (payload: {
+    name: string;
+    subCluster: string;
+    phone: string;
+    villages: string[];
+    status: 'Active' | 'On Leave';
+    email?: string;
+    password?: string;
+  }) => {
+    if (!authToken) return;
+    const { officer } = await api.createOfficer(authToken, payload);
+    await refreshWorkspace();
+    setToastMessage(
+      `Added field officer ${officer.name} (${officer.id}) for ${officer.subCluster}.`
     );
   };
 
-  const handleMarkAllNotificationsRead = () => {
-    setNotifications((prev) => prev.map((item) => ({ ...item, unread: false })));
+  const handleReassignFarmer = async (farmerId: string, newOfficerId: string) => {
+    if (!authToken) return;
+    try {
+      const { farmer } = await api.reassignFarmer(authToken, {
+        farmerId,
+        newOfficerId,
+      });
+      await refreshWorkspace();
+      setToastMessage(
+        `Reassigned ${farmer.fullName} (${farmer.village}) to ${farmer.assignedOfficerName}.`
+      );
+    } catch (err) {
+      setToastMessage(
+        err instanceof Error ? err.message : 'Unable to reassign farmer.'
+      );
+    }
+  };
+
+  const handleCreateVeterinarian = async (payload: {
+    name: string;
+    qualification: string;
+    specialization: string;
+    phone: string;
+    clusters: string[];
+    availability: 'Available' | 'In Field' | 'Off Duty';
+    email?: string;
+    password?: string;
+  }) => {
+    if (!authToken) return;
+    const { veterinarian } = await api.createVeterinarian(authToken, payload);
+    await refreshWorkspace();
+    setToastMessage(
+      `Added panel veterinarian ${veterinarian.name} (${veterinarian.id}).`
+    );
+  };
+
+  const handleUpdateVetAvailability = async (
+    vetId: string,
+    availability: 'Available' | 'In Field' | 'Off Duty'
+  ) => {
+    if (!authToken) return;
+    try {
+      const { veterinarian } = await api.updateVeterinarianAvailability(
+        authToken,
+        vetId,
+        availability
+      );
+      await refreshWorkspace();
+      setToastMessage(
+        `Updated ${veterinarian.name} availability to ${veterinarian.availability}.`
+      );
+    } catch (err) {
+      setToastMessage(
+        err instanceof Error
+          ? err.message
+          : 'Unable to update veterinarian availability.'
+      );
+    }
   };
 
   // --- Farmer & Animal Registry Mutators ---
@@ -172,29 +262,49 @@ export default function App() {
     setFarmerModalOpen(true);
   };
 
-  const handleSaveFarmer = (record: FarmerRecord, isEdit: boolean) => {
-    if (isEdit) {
-      setFarmers((prev) =>
-        prev.map((f) => (f.farmerId === record.farmerId ? record : f))
-      );
+  const handleSaveFarmer = async (values: FarmerFormValues, isEdit: boolean) => {
+    if (!authToken) return;
+    if (isEdit && values.farmerId) {
+      const { farmer } = await api.updateFarmer(authToken, values.farmerId, {
+        fullName: values.fullName,
+        phone: values.phone,
+        alternatePhone: values.alternatePhone,
+        village: values.village,
+        subCluster: values.subCluster,
+        address: values.address,
+        assignedOfficerId: values.assignedOfficerId,
+        status: values.status,
+        notes: values.notes,
+      });
+      await refreshWorkspace();
+      setFarmerModalOpen(false);
+      setEditingFarmer(null);
       setToastMessage(
-        `Updated farmer profile for ${record.fullName} (${record.farmerId}).`
+        `Updated farmer profile for ${farmer.fullName} (${farmer.farmerId}).`
       );
     } else {
-      setFarmers((prev) => [record, ...prev]);
+      const { farmer } = await api.createFarmer(authToken, {
+        fullName: values.fullName,
+        phone: values.phone,
+        alternatePhone: values.alternatePhone,
+        village: values.village,
+        subCluster: values.subCluster,
+        address: values.address,
+        assignedOfficerId: values.assignedOfficerId,
+        status: values.status,
+        notes: values.notes,
+        email: values.email,
+        password: values.password,
+      });
+      await refreshWorkspace();
+      setFarmerModalOpen(false);
+      setEditingFarmer(null);
       setActiveNavId('farmers');
-      setSelectedFarmerId(record.farmerId);
+      setSelectedFarmerId(farmer.farmerId);
       setToastMessage(
-        `Registered new farmer ${record.fullName} (${record.farmerId}) and assigned to ${record.assignedOfficerName}.`
-      );
-      pushNotification(
-        `New farmer registered: ${record.fullName}`,
-        `Assigned to ${record.assignedOfficerName} in ${record.village}.`,
-        'Registry'
+        `Registered new farmer ${farmer.fullName} (${farmer.farmerId}).`
       );
     }
-    setFarmerModalOpen(false);
-    setEditingFarmer(null);
   };
 
   const handleOpenNewAnimal = (farmerId?: string, lockFarmer = false) => {
@@ -211,21 +321,43 @@ export default function App() {
     setAnimalModalOpen(true);
   };
 
-  const handleSaveAnimal = (record: AnimalRecord, isEdit: boolean) => {
-    if (isEdit) {
-      setAnimals((prev) =>
-        prev.map((a) => (a.animalId === record.animalId ? record : a))
-      );
+  const handleSaveAnimal = async (values: AnimalFormValues, isEdit: boolean) => {
+    if (!authToken) return;
+    if (isEdit && values.animalId) {
+      const { animal } = await api.updateAnimal(authToken, values.animalId, {
+        earTag: values.earTag,
+        nameOrLabel: values.nameOrLabel,
+        farmerId: values.farmerId,
+        animalType: values.animalType,
+        breed: values.breed,
+        gender: values.gender,
+        ageYears: values.ageYears,
+        ageMonths: values.ageMonths,
+        lactationStage: values.lactationStage,
+        healthStatus: values.healthStatus,
+        notes: values.notes,
+      });
+      await refreshWorkspace();
       setToastMessage(
-        `Updated animal record for ${record.nameOrLabel} (${record.earTag}).`
+        `Updated animal record for ${animal.nameOrLabel} (${animal.earTag}).`
       );
     } else {
-      setAnimals((prev) => [record, ...prev]);
+      const { animal } = await api.createAnimal(authToken, {
+        earTag: values.earTag,
+        nameOrLabel: values.nameOrLabel,
+        farmerId: values.farmerId,
+        animalType: values.animalType,
+        breed: values.breed,
+        gender: values.gender,
+        ageYears: values.ageYears,
+        ageMonths: values.ageMonths,
+        lactationStage: values.lactationStage,
+        healthStatus: values.healthStatus,
+        notes: values.notes,
+      });
+      await refreshWorkspace();
       setToastMessage(
-        `Registered animal ${record.nameOrLabel} (${record.earTag}) under ${
-          farmers.find((f) => f.farmerId === record.farmerId)?.fullName ??
-          record.farmerId
-        }.`
+        `Registered animal ${animal.nameOrLabel} (${animal.earTag}).`
       );
     }
     setAnimalModalOpen(false);
@@ -234,472 +366,220 @@ export default function App() {
     setLockFarmerSelection(false);
   };
 
-  // --- Phase 3: Field Operations & Farm Visits ---
-  const handleReassignFarmer = (farmerId: string, newOfficerId: string) => {
-    const officer = officers.find((o) => o.id === newOfficerId);
-    const farmer = farmers.find((f) => f.farmerId === farmerId);
-    if (!officer || !farmer) return;
-
-    setFarmers((prev) =>
-      prev.map((f) =>
-        f.farmerId === farmerId
-          ? {
-              ...f,
-              assignedOfficerId: officer.id,
-              assignedOfficerName: officer.name,
-            }
-          : f
-      )
-    );
-    setToastMessage(
-      `Reassigned ${farmer.fullName} (${farmer.village}) to ${officer.name}.`
-    );
-    pushNotification(
-      `Farmer assignment updated`,
-      `${farmer.fullName} assigned to Field Officer ${officer.name}.`,
-      'Field Operations'
-    );
-  };
-
-  const handleSaveScheduledVisit = (newVisit: FarmVisitRecord) => {
-    setVisits((prev) => [newVisit, ...prev]);
+  // --- Field Operations & Farm Visits ---
+  const handleSaveScheduledVisit = async (payload: {
+    farmerId: string;
+    fieldOfficerId: string;
+    scheduledDate: string;
+    scheduledTime: string;
+    purpose: string;
+  }) => {
+    if (!authToken) return;
+    const { visit } = await api.createVisit(authToken, payload);
+    await refreshWorkspace();
     setVisitModalOpen(false);
     setToastMessage(
-      `Scheduled farm visit ${newVisit.visitId} for ${newVisit.farmerName} (${newVisit.fieldOfficer}).`
-    );
-    pushNotification(
-      `New farm visit ${newVisit.visitId} scheduled`,
-      `${newVisit.farmerName} (${newVisit.village}) assigned to ${newVisit.fieldOfficer} for ${newVisit.scheduledDate}.`,
-      'Field Operations'
+      `Scheduled farm visit ${visit.visitId} for ${visit.farmerName} (${visit.fieldOfficer}).`
     );
   };
 
-  const handleStartVisit = (visitId: string) => {
-    setVisits((prev) =>
-      prev.map((v) =>
-        v.visitId === visitId ? { ...v, status: 'In Progress' } : v
-      )
-    );
-    setToastMessage(`Started farm visit ${visitId}. You can now record observations.`);
-  };
-
-  const handleCompleteVisit = (visitId: string) => {
-    setVisits((prev) =>
-      prev.map((v) =>
-        v.visitId === visitId
-          ? {
-              ...v,
-              status: 'Completed',
-              completionNotes: 'Completed by Field Officer on-site.',
-            }
-          : v
-      )
-    );
-    setToastMessage(`Marked farm visit ${visitId} as Completed.`);
-  };
-
-  const handleCancelVisit = (visitId: string) => {
-    setVisits((prev) =>
-      prev.map((v) =>
-        v.visitId === visitId ? { ...v, status: 'Cancelled' } : v
-      )
-    );
-    setToastMessage(`Cancelled farm visit ${visitId}.`);
-  };
-
-  const handleSaveObservation = (
-    visitId: string,
-    observation: VisitObservation,
-    raiseVetRequest: boolean
-  ) => {
-    const visit = visits.find((v) => v.visitId === visitId);
-    const farmer = farmers.find((f) => f.farmerId === visit?.farmerId);
-    const animal = animals.find((a) => a.animalId === observation.animalId);
-
-    setVisits((prev) =>
-      prev.map((v) =>
-        v.visitId === visitId
-          ? {
-              ...v,
-              status: v.status === 'Scheduled' ? 'In Progress' : v.status,
-              observations: [observation, ...v.observations],
-            }
-          : v
-      )
-    );
-
-    if (raiseVetRequest && visit && farmer && animal) {
-      const maxNum = cases.reduce((max, c) => {
-        const num = parseInt(c.caseId.split('-').pop() ?? '0', 10);
-        return Number.isNaN(num) ? max : Math.max(max, num);
-      }, 842);
-      const nextCaseId = `REQ-2026-0${maxNum + 1}`;
-      const nowLabel = '17 Nov 2026 · Just now';
-
-      const createdCase: VeterinaryCaseRecord = {
-        caseId: nextCaseId,
-        requestDate: '17 Nov 2026',
-        submittedTime: 'Just now',
-        farmerId: farmer.farmerId,
-        farmerName: farmer.fullName,
-        village: farmer.village,
-        animalId: animal.animalId,
-        animalTag: animal.earTag,
-        speciesBreed: `${animal.animalType} · ${animal.breed}`,
-        concernSummary: observation.farmerConcern,
-        fieldObservations: `${observation.observableSymptoms} | ${observation.appetiteAndYieldNote} | ${observation.temperatureNote}`,
-        reportedBy: `${observation.recordedBy} (Officer)`,
-        reportedByRole: 'field_officer',
-        assignedVetId: null,
-        assignedVet: null,
-        priority: 'Priority',
-        status: 'Submitted',
-        lastUpdated: nowLabel,
-        timeline: [
-          {
-            id: `EVT-${Date.now()}`,
-            timestamp: nowLabel,
-            actor: observation.recordedBy,
-            role: 'Field Officer',
-            title: `Observation & Veterinary Request submitted (${visitId})`,
-            detail: `${observation.farmerConcern} — ${observation.observableSymptoms}`,
-          },
-        ],
-      };
-
-      setCases((prev) => [createdCase, ...prev]);
-      setAnimals((prev) =>
-        prev.map((a) =>
-          a.animalId === animal.animalId
-            ? { ...a, healthStatus: 'Under Care', lastCheckedDate: '17 Nov 2026' }
-            : a
-        )
-      );
-      pushNotification(
-        `New request ${nextCaseId} from ${observation.recordedBy}`,
-        `Submitted during farm visit ${visitId} for ${animal.nameOrLabel} (${animal.earTag}).`,
-        'Case Queue'
-      );
+  const handleStartVisit = async (visitId: string) => {
+    if (!authToken) return;
+    try {
+      await api.startVisit(authToken, visitId);
+      await refreshWorkspace();
       setToastMessage(
-        `Saved field observation and submitted veterinary request ${nextCaseId}.`
+        `Started farm visit ${visitId}. You can now record observations.`
+      );
+    } catch (err) {
+      setToastMessage(
+        err instanceof Error ? err.message : 'Unable to start farm visit.'
+      );
+    }
+  };
+
+  const handleCompleteVisit = async (visitId: string) => {
+    if (!authToken) return;
+    try {
+      await api.completeVisit(authToken, visitId);
+      await refreshWorkspace();
+      setToastMessage(`Marked farm visit ${visitId} as Completed.`);
+    } catch (err) {
+      setToastMessage(
+        err instanceof Error ? err.message : 'Unable to complete farm visit.'
+      );
+    }
+  };
+
+  const handleCancelVisit = async (visitId: string) => {
+    if (!authToken) return;
+    try {
+      await api.cancelVisit(authToken, visitId);
+      await refreshWorkspace();
+      setToastMessage(`Cancelled farm visit ${visitId}.`);
+    } catch (err) {
+      setToastMessage(
+        err instanceof Error ? err.message : 'Unable to cancel farm visit.'
+      );
+    }
+  };
+
+  const handleSaveObservation = async (
+    visitId: string,
+    payload: {
+      animalId: string;
+      farmerConcern: string;
+      observableSymptoms: string;
+      appetiteAndYieldNote: string;
+      temperatureNote: string;
+      raiseVetRequest: boolean;
+    }
+  ) => {
+    if (!authToken) return;
+    const res = await api.addObservation(authToken, visitId, payload);
+    await refreshWorkspace();
+    setObservingVisit(null);
+    if (res.createdCase) {
+      setToastMessage(
+        `Saved field observation and submitted veterinary request ${res.createdCase.caseId}.`
       );
     } else {
-      setToastMessage(`Saved field observation for ${observation.animalTag}.`);
+      setToastMessage('Saved field observation for farm visit.');
     }
-
-    setObservingVisit(null);
   };
 
-  // --- Phase 4 & 5: Requests, Case Assignment, Consultations, Follow-ups, Closure ---
-  const handleSubmitVetRequest = (newCase: VeterinaryCaseRecord) => {
-    setCases((prev) => [newCase, ...prev]);
-    setAnimals((prev) =>
-      prev.map((a) =>
-        a.animalId === newCase.animalId
-          ? { ...a, healthStatus: 'Under Care', lastCheckedDate: '17 Nov 2026' }
-          : a
-      )
-    );
+  // --- Veterinary Requests, Case Assignment, Consultations, Follow-ups, Closure ---
+  const handleSubmitVetRequest = async (payload: {
+    farmerId: string;
+    animalId: string;
+    priority: 'Routine' | 'Priority' | 'Urgent';
+    concernSummary: string;
+    fieldObservations?: string;
+  }) => {
+    if (!authToken) return;
+    const { caseRecord } = await api.createCase(authToken, payload);
+    await refreshWorkspace();
     setVetRequestModalOpen(false);
     setToastMessage(
-      `Submitted veterinary assistance request ${newCase.caseId} for ${newCase.animalTag}.`
-    );
-    pushNotification(
-      `${newCase.priority} request ${newCase.caseId} submitted`,
-      `${newCase.farmerName} (${newCase.village}) — ${newCase.concernSummary}`,
-      'Case Queue'
+      `Submitted veterinary assistance request ${caseRecord.caseId} for ${caseRecord.animalTag}.`
     );
   };
 
-  const handleMarkUnderReview = (caseId: string) => {
-    const nowLabel = '17 Nov 2026 · Just now';
-    setCases((prev) =>
-      prev.map((c) =>
-        c.caseId === caseId
-          ? {
-              ...c,
-              status: 'Under Review',
-              lastUpdated: nowLabel,
-              timeline: [
-                ...c.timeline,
-                {
-                  id: `EVT-${Date.now()}`,
-                  timestamp: nowLabel,
-                  actor: activeAccount?.fullName ?? 'Organization Administrator',
-                  role: 'Organization Administrator',
-                  title: 'Moved to Under Review',
-                  detail: 'Administrative triage started prior to veterinarian assignment.',
-                },
-              ],
-            }
-          : c
-      )
-    );
-    setToastMessage(`Case ${caseId} marked as Under Review.`);
+  const handleMarkUnderReview = async (caseId: string) => {
+    if (!authToken) return;
+    try {
+      await api.markCaseUnderReview(authToken, caseId);
+      await refreshWorkspace();
+      setToastMessage(`Case ${caseId} marked as Under Review.`);
+    } catch (err) {
+      setToastMessage(
+        err instanceof Error ? err.message : 'Unable to update case status.'
+      );
+    }
   };
 
-  const handleAssignVet = (
+  const handleAssignVet = async (
     caseId: string,
     vet: VeterinarianRecord,
     note: string
   ) => {
-    const nowLabel = '17 Nov 2026 · Just now';
-    setCases((prev) =>
-      prev.map((c) =>
-        c.caseId === caseId
-          ? {
-              ...c,
-              assignedVetId: vet.id,
-              assignedVet: vet.name,
-              status: 'Assigned',
-              lastUpdated: nowLabel,
-              timeline: [
-                ...c.timeline,
-                {
-                  id: `EVT-${Date.now()}`,
-                  timestamp: nowLabel,
-                  actor: activeAccount?.fullName ?? 'Organization Administrator',
-                  role: 'Organization Administrator',
-                  title: `Assigned to ${vet.name}`,
-                  detail: note || `Routed to ${vet.name} (${vet.specialization}).`,
-                },
-              ],
-            }
-          : c
-      )
-    );
-    setAssigningCase(null);
-    setToastMessage(`Assigned case ${caseId} to ${vet.name}.`);
-    pushNotification(
-      `Case ${caseId} assigned to ${vet.name}`,
-      note || `Awaiting clinical consultation.`,
-      'Case Queue'
-    );
+    if (!authToken) return;
+    try {
+      await api.assignCaseVet(authToken, caseId, { vetId: vet.id, note });
+      await refreshWorkspace();
+      setAssigningCase(null);
+      setToastMessage(`Assigned case ${caseId} to ${vet.name}.`);
+    } catch (err) {
+      setToastMessage(
+        err instanceof Error ? err.message : 'Unable to assign veterinarian.'
+      );
+    }
   };
 
-  const handleSaveConsultation = (
+  const handleSaveConsultation = async (
     caseId: string,
     consultation: ConsultationDetails,
     nextStatus: VeterinaryCaseStatus
   ) => {
-    const nowLabel = '17 Nov 2026 · Just now';
-    const targetCase = cases.find((c) => c.caseId === caseId);
-
-    setCases((prev) =>
-      prev.map((c) =>
-        c.caseId === caseId
-          ? {
-              ...c,
-              consultation,
-              status: nextStatus,
-              lastUpdated: nowLabel,
-              timeline: [
-                ...c.timeline,
-                {
-                  id: `EVT-${Date.now()}`,
-                  timestamp: nowLabel,
-                  actor: consultation.recordedByVet,
-                  role: 'Veterinarian',
-                  title: `Consultation documented (${nextStatus})`,
-                  detail: `Diagnosis: ${consultation.diagnosis} · Plan: ${consultation.treatmentPlan}`,
-                },
-              ],
-            }
-          : c
-      )
-    );
-
-    if (targetCase) {
-      const nextHealth =
-        nextStatus === 'Resolved'
-          ? 'Healthy'
-          : nextStatus === 'Follow-up Required'
-            ? 'Follow-up'
-            : 'Under Care';
-
-      setAnimals((prev) =>
-        prev.map((a) =>
-          a.animalId === targetCase.animalId
-            ? { ...a, healthStatus: nextHealth, lastCheckedDate: '17 Nov 2026' }
-            : a
-        )
+    if (!authToken) return;
+    try {
+      await api.saveConsultation(authToken, caseId, {
+        vitalNotes: consultation.vitalNotes,
+        examFindings: consultation.examFindings,
+        diagnosis: consultation.diagnosis,
+        treatmentPlan: consultation.treatmentPlan,
+        medications: consultation.medications,
+        veterinaryInstructions: consultation.veterinaryInstructions,
+        nextStatus,
+      });
+      await refreshWorkspace();
+      setToastMessage(
+        `Saved clinical consultation for ${caseId} (${nextStatus}).`
+      );
+    } catch (err) {
+      setToastMessage(
+        err instanceof Error ? err.message : 'Unable to save consultation.'
       );
     }
-
-    setToastMessage(`Saved clinical consultation for ${caseId} (${nextStatus}).`);
   };
 
-  const handleScheduleFollowUp = (
+  const handleScheduleFollowUp = async (
     caseId: string,
     dueDateIso: string,
     instructionNote: string
   ) => {
-    const targetCase = cases.find((c) => c.caseId === caseId);
-    if (!targetCase) return;
-
-    const farmer = farmers.find((f) => f.farmerId === targetCase.farmerId);
-    const parsed = new Date(`${dueDateIso}T00:00:00`);
-    const dueLabel = Number.isNaN(parsed.getTime())
-      ? dueDateIso
-      : parsed.toLocaleDateString('en-GB', {
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-        });
-
-    const maxFu = followUps.reduce((max, f) => {
-      const n = parseInt(f.followUpId.replace('FU-', ''), 10);
-      return Number.isNaN(n) ? max : Math.max(max, n);
-    }, 1105);
-    const nextFuId = `FU-${maxFu + 1}`;
-    const nowLabel = '17 Nov 2026 · Just now';
-
-    const newFollowUp: FollowUpRecord = {
-      followUpId: nextFuId,
-      caseId: targetCase.caseId,
-      farmerId: targetCase.farmerId,
-      farmerName: targetCase.farmerName,
-      animalId: targetCase.animalId,
-      animalTag: targetCase.animalTag,
-      assignedOfficerId: farmer?.assignedOfficerId ?? 'FO-14',
-      assignedPerson: farmer?.assignedOfficerName ?? 'Raghavendra Kulkarni',
-      scheduledByVet: activeAccount?.fullName ?? 'Dr. Kavita Nair',
-      dueDate: dueLabel,
-      instructionNote,
-      status: 'Scheduled',
-    };
-
-    setFollowUps((prev) => [newFollowUp, ...prev]);
-    setCases((prev) =>
-      prev.map((c) =>
-        c.caseId === caseId
-          ? {
-              ...c,
-              status: 'Follow-up Required',
-              lastUpdated: nowLabel,
-              timeline: [
-                ...c.timeline,
-                {
-                  id: `EVT-${Date.now()}`,
-                  timestamp: nowLabel,
-                  actor: activeAccount?.fullName ?? 'Veterinarian',
-                  role: 'Veterinarian',
-                  title: `Follow-up ${nextFuId} scheduled for ${dueLabel}`,
-                  detail: `Assigned to ${newFollowUp.assignedPerson}: ${instructionNote}`,
-                },
-              ],
-            }
-          : c
-      )
-    );
-    setAnimals((prev) =>
-      prev.map((a) =>
-        a.animalId === targetCase.animalId ? { ...a, healthStatus: 'Follow-up' } : a
-      )
-    );
-    pushNotification(
-      `Follow-up ${nextFuId} scheduled (${dueLabel})`,
-      `${newFollowUp.assignedPerson} assigned to check ${targetCase.animalTag}.`,
-      'Follow-up'
-    );
-    setToastMessage(`Scheduled follow-up ${nextFuId} for ${dueLabel}.`);
+    if (!authToken) return;
+    try {
+      const { followUp } = await api.scheduleFollowUp(authToken, caseId, {
+        dueDateIso,
+        instructionNote,
+      });
+      await refreshWorkspace();
+      setToastMessage(
+        `Scheduled follow-up ${followUp.followUpId} for ${followUp.dueDate}.`
+      );
+    } catch (err) {
+      setToastMessage(
+        err instanceof Error ? err.message : 'Unable to schedule follow-up.'
+      );
+    }
   };
 
-  const handleUpdateFollowUpStatus = (
+  const handleUpdateFollowUpStatus = async (
     followUpId: string,
     officerUpdateNote: string
   ) => {
-    const targetFu = followUps.find((f) => f.followUpId === followUpId);
-    const nowLabel = '17 Nov 2026 · Just now';
-
-    setFollowUps((prev) =>
-      prev.map((f) =>
-        f.followUpId === followUpId
-          ? {
-              ...f,
-              status: 'Completed',
-              officerUpdateNote,
-              completedAt: nowLabel,
-            }
-          : f
-      )
-    );
-
-    if (targetFu) {
-      setCases((prev) =>
-        prev.map((c) =>
-          c.caseId === targetFu.caseId
-            ? {
-                ...c,
-                lastUpdated: nowLabel,
-                timeline: [
-                  ...c.timeline,
-                  {
-                    id: `EVT-${Date.now()}`,
-                    timestamp: nowLabel,
-                    actor: activeAccount?.fullName ?? targetFu.assignedPerson,
-                    role: 'Field Officer',
-                    title: `Follow-up ${followUpId} completed`,
-                    detail: officerUpdateNote,
-                  },
-                ],
-              }
-            : c
-        )
-      );
-      pushNotification(
-        `Follow-up ${followUpId} verified by Field Officer`,
-        `${targetFu.animalTag} (${targetFu.farmerName}): ${officerUpdateNote}`,
-        'Follow-up'
+    if (!authToken) return;
+    try {
+      await api.completeFollowUp(authToken, followUpId, officerUpdateNote);
+      await refreshWorkspace();
+      setToastMessage(`Marked follow-up ${followUpId} as Completed.`);
+    } catch (err) {
+      setToastMessage(
+        err instanceof Error ? err.message : 'Unable to update follow-up.'
       );
     }
-
-    setToastMessage(`Marked follow-up ${followUpId} as Completed.`);
   };
 
-  const handleCloseCase = (caseId: string) => {
-    const targetCase = cases.find((c) => c.caseId === caseId);
-    const nowLabel = '17 Nov 2026 · Just now';
-
-    setCases((prev) =>
-      prev.map((c) =>
-        c.caseId === caseId
-          ? {
-              ...c,
-              status: 'Closed',
-              lastUpdated: nowLabel,
-              timeline: [
-                ...c.timeline,
-                {
-                  id: `EVT-${Date.now()}`,
-                  timestamp: nowLabel,
-                  actor: activeAccount?.fullName ?? 'Veterinarian',
-                  role: 'Veterinarian',
-                  title: 'Case Closed',
-                  detail: 'Clinical care completed and animal recovery confirmed.',
-                },
-              ],
-            }
-          : c
-      )
-    );
-
-    if (targetCase) {
-      setAnimals((prev) =>
-        prev.map((a) =>
-          a.animalId === targetCase.animalId
-            ? { ...a, healthStatus: 'Healthy', lastCheckedDate: '17 Nov 2026' }
-            : a
-        )
+  const handleCloseCase = async (caseId: string) => {
+    if (!authToken) return;
+    try {
+      await api.closeCase(authToken, caseId);
+      await refreshWorkspace();
+      setToastMessage(`Closed case ${caseId}. Animal status updated to Healthy.`);
+    } catch (err) {
+      setToastMessage(
+        err instanceof Error ? err.message : 'Unable to close case.'
       );
     }
-
-    setToastMessage(`Closed case ${caseId}. Animal status updated to Healthy.`);
   };
 
   const handleOpenCaseDossier = (caseId: string) => {
-    if (!activeAccount) return;
-    if (activeAccount.role === 'admin' || activeAccount.role === 'veterinarian') {
+    if (!workspace) return;
+    if (
+      workspace.account.role === 'admin' ||
+      workspace.account.role === 'veterinarian'
+    ) {
       setActiveNavId('veterinary-cases');
     } else {
       setActiveNavId('veterinary-requests');
@@ -707,9 +587,61 @@ export default function App() {
     setSelectedCaseId(caseId);
   };
 
-  if (!activeAccount) {
-    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+  if (!authToken) {
+    return <LoginPage onAuthSuccess={handleAuthSuccess} />;
   }
+
+  if (loadingWorkspace && !workspace) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F8F6] px-4 text-sm text-[#4F5A53]">
+        Loading your GOSETU workspace...
+      </div>
+    );
+  }
+
+  if (!workspace) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F8F6] px-4">
+        <div className="w-full max-w-md rounded-lg border border-[#E2E6E1] bg-white p-6 text-center shadow-xs">
+          <h1 className="font-display text-lg font-semibold text-[#1A1F1C]">
+            Unable to open workspace
+          </h1>
+          <p className="mt-2 text-xs text-[#626E66]">
+            {workspaceError || 'Your session could not be loaded.'}
+          </p>
+          <div className="mt-5 flex justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => refreshWorkspace()}
+              className="rounded-md bg-[#163C2B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#102D20]"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmSignOut}
+              className="rounded-md border border-[#D4DBD4] bg-white px-4 py-2 text-xs font-medium text-[#3D4640] hover:bg-[#F1F3F0]"
+            >
+              Return to Sign In
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const {
+    account: activeAccount,
+    settings,
+    farmers,
+    animals,
+    officers,
+    veterinarians,
+    visits,
+    cases,
+    followUps,
+    notifications,
+  } = workspace;
 
   const navItems = ROLE_NAV_CONFIG[activeAccount.role];
   const currentNavItem =
@@ -721,10 +653,11 @@ export default function App() {
         : navItems[0]);
 
   const loggedInFarmerRecord =
-    farmers.find((f) => f.farmerId === 'FRM-1042') ?? farmers[0];
-  const currentOfficerId = 'FO-14';
-  const currentVetId = 'VET-06';
-  const currentVetName = 'Dr. Kavita Nair';
+    farmers.find((f) => f.farmerId === activeAccount.linkedEntityId) ??
+    farmers[0];
+  const currentOfficerId = activeAccount.linkedEntityId ?? '';
+  const currentVetId = activeAccount.linkedEntityId ?? '';
+  const currentVetName = activeAccount.fullName;
 
   const renderMainContent = () => {
     if (currentNavItem.id === 'help' || currentNavItem.id === 'settings') {
@@ -732,6 +665,8 @@ export default function App() {
         <UtilityPages
           mode={currentNavItem.id as 'help' | 'settings'}
           account={activeAccount}
+          settings={settings}
+          onSaveSettings={handleSaveSettings}
         />
       );
     }
@@ -746,6 +681,7 @@ export default function App() {
               globalSearch={globalSearch}
               onClearGlobalSearch={() => setGlobalSearch('')}
               onNavigateModule={handleSelectNav}
+              onRefresh={() => refreshWorkspace()}
               totalFarmersCount={farmers.length}
               totalAnimalsCount={animals.length}
               officers={officers}
@@ -807,6 +743,7 @@ export default function App() {
               farmers={farmers}
               visits={visits}
               followUps={followUps}
+              onCreateOfficer={handleCreateOfficer}
               onReassignFarmer={handleReassignFarmer}
               onOpenFarmerProfile={(fId) => {
                 setActiveNavId('farmers');
@@ -864,7 +801,11 @@ export default function App() {
             <VeterinariansPage
               veterinarians={veterinarians}
               cases={cases}
+              onCreateVeterinarian={handleCreateVeterinarian}
+              onUpdateAvailability={handleUpdateVetAvailability}
               onOpenCase={handleOpenCaseDossier}
+              toastMessage={toastMessage}
+              onDismissToast={() => setToastMessage(null)}
             />
           );
         case 'follow-ups':
@@ -1037,6 +978,15 @@ export default function App() {
 
     // --- Farmer Views ---
     if (activeAccount.role === 'farmer') {
+      if (!loggedInFarmerRecord) {
+        return (
+          <div className="rounded-lg border border-[#E2E6E1] bg-white p-6 text-xs text-[#4F5A53]">
+            Your farmer membership profile is not linked yet. Contact your
+            Organization Administrator for assistance.
+          </div>
+        );
+      }
+
       if (currentNavItem.id === 'veterinary-requests') {
         return (
           <VeterinaryCasesPage
@@ -1092,7 +1042,6 @@ export default function App() {
         globalSearch={globalSearch}
         onGlobalSearchChange={setGlobalSearch}
         onSelectNav={handleSelectNav}
-        onSwitchRole={handleSwitchRole}
         onRequestSignOut={() => setSignOutDialogOpen(true)}
         notifications={notifications}
         onMarkNotificationRead={handleMarkNotificationRead}
@@ -1105,6 +1054,7 @@ export default function App() {
         open={farmerModalOpen}
         initialFarmer={editingFarmer}
         existingFarmers={farmers}
+        officers={officers}
         onClose={() => {
           setFarmerModalOpen(false);
           setEditingFarmer(null);
@@ -1132,7 +1082,6 @@ export default function App() {
         open={visitModalOpen}
         farmers={farmers}
         fieldOfficers={officers}
-        existingVisits={visits}
         onClose={() => setVisitModalOpen(false)}
         onSave={handleSaveScheduledVisit}
       />
@@ -1143,7 +1092,6 @@ export default function App() {
         farmerAnimals={animals.filter(
           (a) => a.farmerId === observingVisit?.farmerId
         )}
-        officerName={activeAccount.fullName}
         onClose={() => setObservingVisit(null)}
         onSave={handleSaveObservation}
       />
@@ -1151,15 +1099,13 @@ export default function App() {
       <VetRequestFormModal
         open={vetRequestModalOpen}
         role={activeAccount.role}
-        reporterName={activeAccount.fullName}
         lockedFarmerId={
-          activeAccount.role === 'farmer'
+          activeAccount.role === 'farmer' && loggedInFarmerRecord
             ? loggedInFarmerRecord.farmerId
             : undefined
         }
         farmers={farmers}
         animals={animals}
-        existingCases={cases}
         onClose={() => setVetRequestModalOpen(false)}
         onSubmit={handleSubmitVetRequest}
       />
@@ -1176,7 +1122,7 @@ export default function App() {
       <ConfirmationDialog
         open={signOutDialogOpen}
         title="Logout of current session?"
-        description={`You are currently exploring GOSETU as ${activeAccount.fullName} (${activeAccount.roleLabel}). Returning to the login screen lets you test another stakeholder login.`}
+        description={`You are signed in as ${activeAccount.fullName} (${activeAccount.roleLabel}). Signing out will return you to the login screen.`}
         confirmLabel="Logout"
         cancelLabel="Stay signed in"
         onConfirm={handleConfirmSignOut}

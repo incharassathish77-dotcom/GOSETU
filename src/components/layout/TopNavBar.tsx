@@ -1,7 +1,6 @@
-import { ArrowLeftRight, Bell, ChevronDown, Menu, Search, X } from 'lucide-react';
+import { Bell, ChevronDown, Menu, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { STAKEHOLDER_ACCOUNTS } from '../../data/mockPhase1Data';
-import type { StakeholderAccount, UserRole } from '../../types/gosetu';
+import type { StakeholderAccount } from '../../types/gosetu';
 
 interface TopNavBarProps {
   account: StakeholderAccount;
@@ -11,7 +10,6 @@ interface TopNavBarProps {
   unreadCount: number;
   onOpenMobileMenu: () => void;
   onOpenNotifications: () => void;
-  onSwitchRole: (role: UserRole) => void;
   onRequestSignOut: () => void;
 }
 
@@ -23,7 +21,6 @@ export function TopNavBar({
   unreadCount,
   onOpenMobileMenu,
   onOpenNotifications,
-  onSwitchRole,
   onRequestSignOut,
 }: TopNavBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -81,7 +78,6 @@ export function TopNavBar({
 
       {/* Right: Global Search + Notifications + Profile Dropdown */}
       <div className="flex items-center gap-2.5 shrink-0">
-        {/* Global Search */}
         <div className="relative hidden md:block w-56 lg:w-64">
           <Search
             className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#626E66]"
@@ -107,7 +103,6 @@ export function TopNavBar({
           )}
         </div>
 
-        {/* Notifications Button */}
         <button
           type="button"
           onClick={onOpenNotifications}
@@ -122,7 +117,7 @@ export function TopNavBar({
           )}
         </button>
 
-        {/* User Profile & Role Switcher Dropdown */}
+        {/* User Profile Dropdown */}
         <div className="relative" ref={menuRef}>
           <button
             type="button"
@@ -148,7 +143,7 @@ export function TopNavBar({
           {menuOpen && (
             <div
               role="menu"
-              className="absolute right-0 mt-2 w-72 rounded-lg border border-[#E2E6E1] bg-white py-2 shadow-lg"
+              className="absolute right-0 mt-2 w-64 rounded-lg border border-[#E2E6E1] bg-white py-2 shadow-lg"
             >
               <div className="border-b border-[#ECEFEA] px-4 py-2.5">
                 <p className="text-xs font-semibold text-[#1A1F1C]">
@@ -157,46 +152,12 @@ export function TopNavBar({
                 <p className="mt-0.5 text-[11px] text-[#626E66] truncate">
                   {account.email}
                 </p>
+                <p className="mt-1 text-[11px] font-medium text-[#2D6A4F]">
+                  {account.roleLabel} · {account.organization}
+                </p>
               </div>
 
-              <div className="px-3 py-2">
-                <div className="flex items-center gap-1.5 px-1.5 pb-1.5 text-[11px] font-semibold text-[#626E66]">
-                  <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
-                  <span>Switch Stakeholder Role</span>
-                </div>
-                <div className="space-y-0.5">
-                  {STAKEHOLDER_ACCOUNTS.map((candidate) => {
-                    const isCurrent = candidate.role === account.role;
-                    return (
-                      <button
-                        key={candidate.id}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          if (!isCurrent) {
-                            onSwitchRole(candidate.role);
-                          }
-                        }}
-                        className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs transition-colors ${
-                          isCurrent
-                            ? 'bg-[#EDF2EE] font-semibold text-[#163C2B]'
-                            : 'text-[#3D4640] hover:bg-[#F4F6F4]'
-                        }`}
-                      >
-                        <span>{candidate.roleLabel}</span>
-                        {isCurrent && (
-                          <span className="text-[11px] font-medium text-[#2D6A4F]">
-                            Active
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="border-t border-[#ECEFEA] px-3 pt-2">
+              <div className="px-3 pt-2">
                 <button
                   type="button"
                   role="menuitem"
@@ -206,7 +167,7 @@ export function TopNavBar({
                   }}
                   className="w-full rounded-md px-2.5 py-2 text-left text-xs font-medium text-[#B91C1C] transition-colors hover:bg-[#FEF2F2]"
                 >
-                  Logout to Sign In Screen
+                  Sign out
                 </button>
               </div>
             </div>

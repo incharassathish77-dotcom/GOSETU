@@ -20,6 +20,7 @@ import type {
   FollowUpRecord,
   StakeholderAccount,
 } from '../types/gosetu';
+import { formatLongHeaderDate } from '../utils/date';
 import { AnimalHealthBadge, FarmerStatusBadge } from './FarmersPage';
 
 interface FieldOfficerWorkspacePageProps {
@@ -90,76 +91,82 @@ export function FieldOfficerWorkspacePage({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {myFarmers.map((farmer) => {
-            const farmerAnimals = animals.filter(
-              (a) => a.farmerId === farmer.farmerId
-            );
-            return (
-              <section
-                key={farmer.farmerId}
-                className="rounded-lg border border-[#E2E6E1] bg-white p-5 shadow-xs"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="font-display text-base font-semibold text-[#1A1F1C]">
-                        {farmer.fullName}
-                      </h2>
-                      <span className="font-mono text-xs text-[#52796F]">
-                        {farmer.farmerId}
-                      </span>
+        {myFarmers.length === 0 ? (
+          <div className="rounded-lg border border-[#E2E6E1] bg-white px-6 py-10 text-center text-xs text-[#626E66]">
+            No farmers are assigned to your account yet.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {myFarmers.map((farmer) => {
+              const farmerAnimals = animals.filter(
+                (a) => a.farmerId === farmer.farmerId
+              );
+              return (
+                <section
+                  key={farmer.farmerId}
+                  className="rounded-lg border border-[#E2E6E1] bg-white p-5 shadow-xs"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="font-display text-base font-semibold text-[#1A1F1C]">
+                          {farmer.fullName}
+                        </h2>
+                        <span className="font-mono text-xs text-[#52796F]">
+                          {farmer.farmerId}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[#4F5A53]">
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="h-3.5 w-3.5 text-[#52796F]" aria-hidden="true" />
+                          <span>{farmer.village}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-mono">
+                          <Phone className="h-3.5 w-3.5 text-[#52796F]" aria-hidden="true" />
+                          <span>{farmer.phone}</span>
+                        </span>
+                      </div>
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[#4F5A53]">
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="h-3.5 w-3.5 text-[#52796F]" aria-hidden="true" />
-                        <span>{farmer.village}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-mono">
-                        <Phone className="h-3.5 w-3.5 text-[#52796F]" aria-hidden="true" />
-                        <span>+91 {farmer.phone}</span>
-                      </span>
-                    </div>
+                    <FarmerStatusBadge status={farmer.status} />
                   </div>
-                  <FarmerStatusBadge status={farmer.status} />
-                </div>
 
-                <div className="mt-4 border-t border-[#ECEFEA] pt-3">
-                  <p className="text-[11px] font-semibold text-[#626E66]">
-                    Registered Animals ({farmerAnimals.length})
-                  </p>
-                  {farmerAnimals.length === 0 ? (
-                    <p className="mt-1 text-xs text-[#626E66]">
-                      No animals registered yet.
+                  <div className="mt-4 border-t border-[#ECEFEA] pt-3">
+                    <p className="text-[11px] font-semibold text-[#626E66]">
+                      Registered Animals ({farmerAnimals.length})
                     </p>
-                  ) : (
-                    <div className="mt-2 space-y-2">
-                      {farmerAnimals.map((a) => (
-                        <div
-                          key={a.animalId}
-                          className="flex items-center justify-between rounded border border-[#ECEFEA] bg-[#FAFBF9] px-3 py-2 text-xs"
-                        >
-                          <div>
-                            <span className="font-semibold text-[#1A1F1C]">
-                              {a.nameOrLabel}
-                            </span>{' '}
-                            <span className="font-mono text-[#163C2B]">
-                              ({a.earTag})
-                            </span>
-                            <span className="ml-2 text-[#626E66]">
-                              {a.animalType} · {a.breed}
-                            </span>
+                    {farmerAnimals.length === 0 ? (
+                      <p className="mt-1 text-xs text-[#626E66]">
+                        No animals registered yet.
+                      </p>
+                    ) : (
+                      <div className="mt-2 space-y-2">
+                        {farmerAnimals.map((a) => (
+                          <div
+                            key={a.animalId}
+                            className="flex items-center justify-between rounded border border-[#ECEFEA] bg-[#FAFBF9] px-3 py-2 text-xs"
+                          >
+                            <div>
+                              <span className="font-semibold text-[#1A1F1C]">
+                                {a.nameOrLabel}
+                              </span>{' '}
+                              <span className="font-mono text-[#163C2B]">
+                                ({a.earTag})
+                              </span>
+                              <span className="ml-2 text-[#626E66]">
+                                {a.animalType} · {a.breed}
+                              </span>
+                            </div>
+                            <AnimalHealthBadge status={a.healthStatus} />
                           </div>
-                          <AnimalHealthBadge status={a.healthStatus} />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </section>
-            );
-          })}
-        </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
       </div>
     );
   }
@@ -172,7 +179,7 @@ export function FieldOfficerWorkspacePage({
       <div className="flex flex-col gap-4 border-b border-[#E2E6E1] pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-xs font-medium text-[#52796F]">
-            Tuesday, 17 November 2026 · {account.territoryOrUnit}
+            {formatLongHeaderDate()} · {account.territoryOrUnit}
           </p>
           <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight text-[#1A1F1C]">
             Field Operations — {account.fullName}
@@ -360,26 +367,32 @@ export function FieldOfficerWorkspacePage({
           </div>
 
           <div className="divide-y divide-[#ECEFEA]">
-            {myFollowUps.map((fu) => (
-              <div
-                key={fu.followUpId}
-                className="flex items-start justify-between gap-3 px-5 py-3.5 text-xs"
-              >
-                <div>
-                  <p className="font-semibold text-[#1A1F1C]">
-                    {fu.farmerName} ·{' '}
-                    <span className="font-mono text-[#163C2B]">
-                      {fu.animalTag}
-                    </span>
-                  </p>
-                  <p className="mt-0.5 text-[#4F5A53]">{fu.instructionNote}</p>
-                  <p className="mt-1 text-[11px] text-[#626E66]">
-                    Case {fu.caseId} · Due {fu.dueDate}
-                  </p>
+            {myFollowUps.length === 0 ? (
+              <p className="px-5 py-8 text-xs text-[#626E66]">
+                No follow-up tasks assigned to you yet.
+              </p>
+            ) : (
+              myFollowUps.map((fu) => (
+                <div
+                  key={fu.followUpId}
+                  className="flex items-start justify-between gap-3 px-5 py-3.5 text-xs"
+                >
+                  <div>
+                    <p className="font-semibold text-[#1A1F1C]">
+                      {fu.farmerName} ·{' '}
+                      <span className="font-mono text-[#163C2B]">
+                        {fu.animalTag}
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-[#4F5A53]">{fu.instructionNote}</p>
+                    <p className="mt-1 text-[11px] text-[#626E66]">
+                      Case {fu.caseId} · Due {fu.dueDate}
+                    </p>
+                  </div>
+                  <StatusBadge status={fu.status} compact />
                 </div>
-                <StatusBadge status={fu.status} compact />
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </section>
       </div>

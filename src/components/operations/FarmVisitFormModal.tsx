@@ -1,55 +1,58 @@
 import { X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import type {
-  FarmVisitRecord,
-  FarmerRecord,
-  FieldOfficerOption,
-} from '../../types/gosetu';
+import type { FarmerRecord, FieldOfficerOption } from '../../types/gosetu';
+import { addDaysIsoDate } from '../../utils/date';
 
 interface FarmVisitFormModalProps {
   open: boolean;
   farmers: FarmerRecord[];
   fieldOfficers: FieldOfficerOption[];
-  existingVisits: FarmVisitRecord[];
   onClose: () => void;
-  onSave: (visit: FarmVisitRecord) => void;
+  onSave: (payload: {
+    farmerId: string;
+    fieldOfficerId: string;
+    scheduledDate: string;
+    scheduledTime: string;
+    purpose: string;
+  }) => Promise<void> | void;
 }
 
 export function FarmVisitFormModal({
   open,
   farmers,
   fieldOfficers,
-  existingVisits,
   onClose,
   onSave,
 }: FarmVisitFormModalProps) {
   const activeFarmers = farmers.filter((f) => f.status === 'Active');
-  const [farmerId, setFarmerId] = useState(activeFarmers[0]?.farmerId ?? '');
-  const [officerId, setOfficerId] = useState(
-    activeFarmers[0]?.assignedOfficerId ?? fieldOfficers[0]?.id ?? ''
-  );
-  const [scheduledDate, setScheduledDate] = useState('2026-11-18');
+  const [farmerId, setFarmerId] = useState('');
+  const [officerId, setOfficerId] = useState('');
+  const [scheduledDate, setScheduledDate] = useState(addDaysIsoDate(1));
   const [scheduledTime, setScheduledTime] = useState('10:00 AM');
   const [purpose, setPurpose] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     const first = activeFarmers[0] ?? farmers[0];
-    if (first) {
-      setFarmerId(first.farmerId);
-      setOfficerId(first.assignedOfficerId);
-    }
-    setScheduledDate('2026-11-18');
+    setFarmerId(first?.farmerId ?? '');
+    const defaultOfficer =
+      first && first.assignedOfficerId !== 'UNASSIGNED'
+        ? first.assignedOfficerId
+        : fieldOfficers[0]?.id ?? '';
+    setOfficerId(defaultOfficer);
+    setScheduledDate(addDaysIsoDate(1));
     setScheduledTime('10:00 AM');
     setPurpose('');
     setError(null);
-  }, [open, farmers]);
+    setIsSaving(false);
+  }, [open, farmers, fieldOfficers]);
 
   const handleFarmerChange = (nextId: string) => {
     setFarmerId(nextId);
     const found = farmers.find((f) => f.farmerId === nextId);
-    if (found) {
+    if (found && found.assignedOfficerId !== 'UNASSIGNED') {
       setOfficerId(found.assignedOfficerId);
     }
   };
@@ -65,25 +68,7 @@ export function FarmVisitFormModal({
 
   if (!open) return null;
 
-  const formatDisplayDate = (isoDate: string) => {
-    const parsed = new Date(`${isoDate}T00:00:00`);
-    if (Number.isNaN(parsed.getTime())) return isoDate;
-    return parsed.toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
-  };
-
-  const generateNextVisitId = () => {
-    const maxNum = existingVisits.reduce((max, v) => {
-      const n = parseInt(v.visitId.replace('VST-', ''), 10);
-      return Number.isNaN(n) ? max : Math.max(max, n);
-    }, 4106);
-    return `VST-${maxNum + 1}`;
-  };
-
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!farmerId || !officerId || !scheduledDate || !purpose.trim()) {
@@ -91,31 +76,23 @@ export function FarmVisitFormModal({
       return;
     }
 
-    const farmer = farmers.find((f) => f.farmerId === farmerId);
-    const officer = fieldOfficers.find((o) => o.id === officerId);
-    if (!farmer || !officer) {
-      setError('Selected farmer or officer is invalid.');
-      return;
+    setIsSaving(true);
+    try {
+      await onSave({
+        farmerId,
+        fieldOfficerId: officerId,
+        scheduledDate,
+        scheduledTime,
+        purpose: purpose.trim(),
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to schedule visit.');
+    } finally {
+      setIsSaving(false);
     }
-
-    const newVisit: FarmVisitRecord = {
-      visitId: generateNextVisitId(),
-      farmerId: farmer.farmerId,
-      farmerName: farmer.fullName,
-      location: farmer.address,
-      village: farmer.village,
-      subCluster: farmer.subCluster,
-      fieldOfficerId: officer.id,
-      fieldOfficer: officer.name,
-      scheduledDate: formatDisplayDate(scheduledDate),
-      scheduledTime,
-      purpose: purpose.trim(),
-      status: 'Scheduled',
-      observations: [],
-    };
-
-    onSave(newVisit);
   };
+
+  const canSchedule = farmers.length > 0 && fieldOfficers.length > 0;
 
   return (
     <div
@@ -161,6 +138,13 @@ export function FarmVisitFormModal({
             </div>
           )}
 
+          {!canSchedule && (
+            <div className="rounded-md border border-[#F3D9A6] bg-[#FEF6E7] px-3 py-2 text-xs text-[#92400E]">
+              Register at least one farmer and one field officer before scheduling
+              a farm visit.
+            </div>
+          )}
+
           <div>
             <label
               htmlFor="visit-farmer"
@@ -174,11 +158,15 @@ export function FarmVisitFormModal({
               onChange={(e) => handleFarmerChange(e.target.value)}
               className="mt-1.5 h-10 w-full rounded-md border border-[#D4DBD4] bg-white px-3 text-sm text-[#1A1F1C] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
             >
-              {farmers.map((f) => (
-                <option key={f.farmerId} value={f.farmerId}>
-                  {f.fullName} ({f.village}) · {f.farmerId}
-                </option>
-              ))}
+              {farmers.length === 0 ? (
+                <option value="">No farmers registered</option>
+              ) : (
+                farmers.map((f) => (
+                  <option key={f.farmerId} value={f.farmerId}>
+                    {f.fullName} ({f.village}) · {f.farmerId}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -195,11 +183,15 @@ export function FarmVisitFormModal({
               onChange={(e) => setOfficerId(e.target.value)}
               className="mt-1.5 h-10 w-full rounded-md border border-[#D4DBD4] bg-white px-3 text-sm text-[#1A1F1C] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
             >
-              {fieldOfficers.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name} · {o.subCluster}
-                </option>
-              ))}
+              {fieldOfficers.length === 0 ? (
+                <option value="">No field officers registered</option>
+              ) : (
+                fieldOfficers.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name} · {o.subCluster}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -269,9 +261,10 @@ export function FarmVisitFormModal({
             </button>
             <button
               type="submit"
-              className="rounded-md bg-[#163C2B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#102D20]"
+              disabled={!canSchedule || isSaving}
+              className="rounded-md bg-[#163C2B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#102D20] disabled:opacity-50"
             >
-              Schedule Visit
+              {isSaving ? 'Scheduling...' : 'Schedule Visit'}
             </button>
           </div>
         </form>

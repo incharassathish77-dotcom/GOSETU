@@ -58,8 +58,18 @@ export interface StakeholderAccount {
   email: string;
   organization: string;
   territoryOrUnit: string;
+  linkedEntityId?: string;
   accessScopeSummary: string;
   restrictionsNote: string;
+}
+
+export interface OrganizationSettings {
+  organizationName: string;
+  territoryOrUnit: string;
+  supportPhone: string;
+  supportHours: string;
+  urgentAlertsEnabled: boolean;
+  overdueAlertsEnabled: boolean;
 }
 
 export interface FarmerRecord {
@@ -75,6 +85,8 @@ export interface FarmerRecord {
   registeredSince: string;
   status: FarmerStatus;
   notes?: string;
+  email?: string;
+  hasLogin?: boolean;
 }
 
 export interface AnimalRecord {
@@ -101,6 +113,8 @@ export interface FieldOfficerOption {
   phone: string;
   villages: string[];
   status: 'Active' | 'On Leave';
+  email?: string;
+  hasLogin?: boolean;
 }
 
 export interface VeterinarianRecord {
@@ -111,6 +125,8 @@ export interface VeterinarianRecord {
   phone: string;
   clusters: string[];
   availability: 'Available' | 'In Field' | 'Off Duty';
+  email?: string;
+  hasLogin?: boolean;
 }
 
 export interface VisitObservation {
@@ -252,7 +268,19 @@ export interface NavItemConfig {
   id: string;
   label: string;
   section: string;
-  phaseLabel?: string;
   description: string;
   plannedCapabilities: string[];
+}
+
+export interface WorkspacePayload {
+  account: StakeholderAccount;
+  settings: OrganizationSettings;
+  farmers: FarmerRecord[];
+  animals: AnimalRecord[];
+  officers: FieldOfficerOption[];
+  veterinarians: VeterinarianRecord[];
+  visits: FarmVisitRecord[];
+  cases: VeterinaryCaseRecord[];
+  followUps: FollowUpRecord[];
+  notifications: NotificationItem[];
 }

@@ -16,7 +16,6 @@ import { DataTable, type DataTableColumn } from '../components/ui/DataTable';
 import { Pagination } from '../components/ui/Pagination';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { ToastBanner } from '../components/ui/ToastBanner';
-import { VILLAGE_CLUSTER_OPTIONS } from '../data/mockPhase2Data';
 import type {
   AnimalRecord,
   FarmVisitRecord,
@@ -77,6 +76,14 @@ export function FarmersPage({
     }
     return map;
   }, [animals]);
+
+  const villageOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of farmers) {
+      if (f.village) set.add(f.village);
+    }
+    return Array.from(set).sort();
+  }, [farmers]);
 
   const combinedQuery = (searchQuery || globalSearch).trim().toLowerCase();
 
@@ -609,9 +616,9 @@ export function FarmersPage({
                 className="h-9 w-full rounded-md border border-[#D7DDD7] bg-white px-2.5 text-xs font-medium text-[#1A1F1C] focus:border-[#163C2B] focus:outline-none focus:ring-1 focus:ring-[#163C2B]"
               >
                 <option value="ALL">All Villages</option>
-                {VILLAGE_CLUSTER_OPTIONS.map((v) => (
-                  <option key={v.village} value={v.village}>
-                    {v.village}
+                {villageOptions.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
                   </option>
                 ))}
               </select>
