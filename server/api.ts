@@ -303,6 +303,10 @@ export function createApiApp() {
   app.use(express.json({ limit: '1mb' }));
 
   // --- Health & Auth ---
+  app.get('/api', (_req: Request, res: Response) => {
+    res.json({ ok: true, service: 'GOSETU API' });
+  });
+
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
   });

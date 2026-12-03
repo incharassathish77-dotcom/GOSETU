@@ -101,7 +101,12 @@ export function CaseDossierView({
   );
   const [targetOutcomeStatus, setTargetOutcomeStatus] = useState<
     'In Consultation' | 'Follow-up Required' | 'Resolved'
-  >('In Consultation');
+  >(
+    caseRecord.status === 'Follow-up Required' ||
+      caseRecord.status === 'Resolved'
+      ? caseRecord.status
+      : 'In Consultation'
+  );
   const [clinicalError, setClinicalError] = useState<string | null>(null);
 
   // Follow-up scheduling form (Veterinarian)
@@ -130,6 +135,12 @@ export function CaseDossierView({
         !caseRecord.consultation &&
         caseRecord.status !== 'Closed' &&
         caseRecord.status !== 'Cancelled'
+    );
+    setTargetOutcomeStatus(
+      caseRecord.status === 'Follow-up Required' ||
+        caseRecord.status === 'Resolved'
+        ? caseRecord.status
+        : 'In Consultation'
     );
     setClinicalError(null);
   }, [caseRecord, isVet]);

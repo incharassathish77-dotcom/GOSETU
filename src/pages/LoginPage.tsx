@@ -163,7 +163,7 @@ export function LoginPage({ onAuthSuccess }: LoginPageProps) {
       setErrorMessage('Enter your village or locality name.');
       return;
     }
-    if (!email.trim().includes('@')) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setErrorMessage('Enter a valid email address.');
       return;
     }
